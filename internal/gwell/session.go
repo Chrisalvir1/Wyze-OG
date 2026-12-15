@@ -1,6 +1,7 @@
 package gwell
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
@@ -112,6 +113,7 @@ type SessionConfig struct {
 	ServerAddr  string       // P2P server address (auto-discovered if empty)
 	CameraLanIP string       // camera's LAN IP for direct connection
 	StreamDuration time.Duration // optional bounded diagnostic window after START
+	MediaIdleTimeout time.Duration // optional timeout for no delivered media
 	DeviceName  string       // target device name filter
 	H264Writer  io.Writer    // receives decoded H.264 data (optional)
 	Devices     []DeviceInfo // pre-populated device list (skips initInfo if set)
@@ -169,6 +171,9 @@ type Session struct {
 	// Lifecycle
 	state  SessionState
 	closed int32
+	ctx context.Context
+	lastMedia time.Time
+	mediaErr error
 }
 
 // NewSession creates a new P2P session for a camera.
@@ -248,8 +253,13 @@ func (s *Session) nextSqnum() uint32 {
 }
 
 // Run executes the full P2P session lifecycle. Blocks until session ends or error.
-func (s *Session) Run(deviceID string) error {
+func (s *Session) Run(deviceID string) error { return s.RunContext(context.Background(),deviceID) }
+
+// RunContext owns the session; cancel rather than calling Close concurrently.
+func (s *Session) RunContext(ctx context.Context, deviceID string) error {
+	s.ctx=ctx
 	defer s.Close()
+	if err:=s.contextErr();err!=nil{return err}
 	ip, err := netip.ParseAddr(s.cfg.CameraLanIP)
 	if err != nil || !ip.Is4() || !ip.IsPrivate() || s.cfg.Token == nil || deviceID == "" { return fmt.Errorf("exact device ID, credentials and private IPv4 required") }
 	s.cfg.DeviceName = deviceID
@@ -259,11 +269,13 @@ func (s *Session) Run(deviceID string) error {
 		return fmt.Errorf("connect: %w", err)
 	}
 
+	if err:=s.contextErr();err!=nil{return err}
 	// Phase 2: CertifyReq → CertifyResp
 	if err := s.certify(); err != nil {
 		return fmt.Errorf("certify: %w", err)
 	}
 
+	if err:=s.contextErr();err!=nil{return err}
 	// Phase 3: InitInfoMsg → device list + routing session ID.
 	// Pre-populate devices so initInfo won't fail if P2P server skips 0xA7
 	// (happens when multiple sessions from same account connect).
@@ -280,17 +292,21 @@ func (s *Session) Run(deviceID string) error {
 	if err != nil { return err }
 	s.targetDev = target
 
+	if err:=s.contextErr();err!=nil{return err}
 	// Phase 4: Network detect probe
 	s.networkDetect()
 
+	if err:=s.contextErr();err!=nil{return err}
 	// Phase 5: Subscribe
 	s.subscribe()
 
+	if err:=s.contextErr();err!=nil{return err}
 	// Phase 6: CALLING
 	if err := s.calling(); err != nil {
 		return fmt.Errorf("calling: %w", err)
 	}
 
+	if err:=s.contextErr();err!=nil{return err}
 	// Phase 7: MTP transport + KCP stream
 	return s.streamLoop()
 }
@@ -311,6 +327,7 @@ func (s *Session) connect() error {
 		servers := DiscoverServersOrFallback()
 		log.Printf("%s discovered %d P2P servers", s.prefix, len(servers))
 		for _, srv := range servers {
+			if err:=s.contextErr();err!=nil{return err}
 			addr := srv.Addr()
 			c, dialErr := net.DialTimeout("udp", addr, 2*time.Second)
 			if dialErr != nil {
@@ -353,6 +370,7 @@ func (s *Session) certify() error {
 	s.conn.Write(certifyReq)
 
 	for attempt := 0; attempt < 3; attempt++ {
+		if err:=s.contextErr();err!=nil{return err}
 		s.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 		n, err := s.conn.Read(buf)
 		if err != nil {
@@ -418,6 +436,7 @@ func (s *Session) initInfo() error {
 	s.conn.Write(initMsg)
 
 	for i := 0; i < 10; i++ {
+		if err:=s.contextErr();err!=nil{return err}
 		s.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		n, err := s.conn.Read(buf)
 		if err != nil {
@@ -500,6 +519,7 @@ func (s *Session) networkDetect() {
 	// Wait 5 seconds for camera to process
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
+		if s.contextErr()!=nil{return}
 		s.conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
 		n, err := s.conn.Read(buf)
 		if err != nil {
@@ -537,6 +557,7 @@ func (s *Session) subscribe() {
 
 	// Read responses
 	for i := 0; i < 5; i++ {
+		if s.contextErr()!=nil{return}
 		s.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		n, err := s.conn.Read(buf)
 		if err != nil {
@@ -590,6 +611,7 @@ func (s *Session) calling() error {
 	var peerOuterIP net.IP
 
 	for i := 0; i < 20; i++ {
+		if err:=s.contextErr();err!=nil{return err}
 		s.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 		n, err := s.conn.Read(buf)
 		if err != nil {
@@ -884,6 +906,7 @@ func (s *Session) probeAndWait(callingRelayIP net.IP, callingRelayPort uint16,
 	kcpSessionSent := false
 
 	for i := 0; i < 30; i++ {
+		if s.contextErr()!=nil{return}
 		if createKCPReceived && time.Since(firstCreateKCPTime) >= 3*time.Second {
 			break
 		}
@@ -1194,6 +1217,7 @@ func (s *Session) streamLoop() error {
 	initDeadline := time.Now().Add(60 * time.Second)
 
 	for retry := 0; !acceptReceived && time.Now().Before(initDeadline); retry++ {
+		if err:=s.contextErr();err!=nil{return err}
 		updateKCP()
 
 		ts := uint32(time.Now().UnixMilli() & 0xFFFFFFFF)
@@ -1213,6 +1237,7 @@ func (s *Session) streamLoop() error {
 
 		deadline := time.Now().Add(500 * time.Millisecond)
 		for time.Now().Before(deadline) {
+			if err:=s.contextErr();err!=nil{return err}
 			remaining := time.Until(deadline)
 			if remaining < 10*time.Millisecond {
 				remaining = 10 * time.Millisecond
@@ -1317,7 +1342,11 @@ func (s *Session) streamLoop() error {
 	lastMeterProbe := time.Now()
 
 	started := time.Now()
+	s.lastMedia=started
 	for !s.isClosed() {
+		if err:=s.contextErr();err!=nil{return err}
+		if s.mediaErr!=nil{return s.mediaErr}
+		if s.cfg.MediaIdleTimeout>0 && time.Since(s.lastMedia)>=s.cfg.MediaIdleTimeout{return fmt.Errorf("camera media idle timeout")}
 		if s.cfg.StreamDuration > 0 && time.Since(started) >= s.cfg.StreamDuration { return nil }
 		updateKCP()
 		// Heartbeat every 40 seconds (SDK uses 35-50s)
@@ -1373,6 +1402,7 @@ func (s *Session) streamLoop() error {
 		pc.SetReadDeadline(time.Now().Add(10 * time.Millisecond))
 		n, fromAddr, readErr := pc.ReadFromUDP(buf)
 		if readErr != nil {
+			if e,ok:=readErr.(net.Error);!ok || !e.Timeout(){return fmt.Errorf("camera UDP receive failed: %w",readErr)}
 			// Check KCP receive queues even on timeout
 			s.drainKCPRecv()
 			continue
@@ -1522,7 +1552,10 @@ func (s *Session) drainKCPRecv() {
 		if len(data) > 0 {
 			h264 := DecryptMTPPayload(data, s.mtpRC5Ctx, "DATA")
 			if h264 != nil && s.cfg.H264Writer != nil {
-				s.cfg.H264Writer.Write(h264)
+				n,err:=s.cfg.H264Writer.Write(h264)
+				if err==nil && n!=len(h264){err=io.ErrShortWrite}
+				if err!=nil{s.mediaErr=err;return}
+				if n>0{s.lastMedia=time.Now()}
 			}
 		}
 	}
@@ -1581,3 +1614,5 @@ func exactDevice(devices []DeviceInfo, id string) (DeviceInfo, error) {
  if id == "" || count != 1 { return DeviceInfo{}, fmt.Errorf("requested Gwell device not uniquely present in session") }
  return found,nil
 }
+
+func(s *Session) contextErr()error{if s.ctx==nil{return nil};return s.ctx.Err()}

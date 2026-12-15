@@ -14,6 +14,7 @@ import (
 type Config struct {
  DeviceID, LANIP, AccessID, AccessToken string
  StreamDuration time.Duration
+ MediaIdleTimeout time.Duration
 }
 
 // New validates the local target and supplied credentials without opening a socket.
@@ -28,5 +29,5 @@ func New(c Config, sink io.Writer) (*gwell.Session, error) {
  }
  token, err := gwell.ParseAccessToken(c.AccessID,c.AccessToken)
  if err != nil { return nil, errors.New("invalid Gwell credentials") }
- return gwell.NewSession(gwell.SessionConfig{Token:token, CameraLanIP:ip.String(), H264Writer:sink, DeviceName:c.DeviceID, StreamDuration:c.StreamDuration}),nil
+ return gwell.NewSession(gwell.SessionConfig{Token:token, CameraLanIP:ip.String(), H264Writer:sink, DeviceName:c.DeviceID, StreamDuration:c.StreamDuration, MediaIdleTimeout:c.MediaIdleTimeout}),nil
 }
