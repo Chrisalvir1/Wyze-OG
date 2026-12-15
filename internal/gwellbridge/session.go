@@ -6,16 +6,18 @@ import (
  "io"
  "net/netip"
  "strings"
+ "time"
 
  "github.com/Chrisalvir1/Wyze-OG/internal/gwell"
 )
 
 type Config struct {
  DeviceID, LANIP, AccessID, AccessToken string
+ StreamDuration time.Duration
 }
 
 // New validates the local target and supplied credentials without opening a socket.
-// The upstream session may still use cloud signaling or relay fallback.
+// The session uses cloud signaling, with media restricted to the configured local peer.
 func New(c Config, sink io.Writer) (*gwell.Session, error) {
  ip, err := netip.ParseAddr(c.LANIP)
  if err != nil || !ip.IsPrivate() || !ip.Is4() {
@@ -26,5 +28,5 @@ func New(c Config, sink io.Writer) (*gwell.Session, error) {
  }
  token, err := gwell.ParseAccessToken(c.AccessID,c.AccessToken)
  if err != nil { return nil, errors.New("invalid Gwell credentials") }
- return gwell.NewSession(gwell.SessionConfig{Token:token, CameraLanIP:ip.String(), H264Writer:sink}),nil
+ return gwell.NewSession(gwell.SessionConfig{Token:token, CameraLanIP:ip.String(), H264Writer:sink, DeviceName:c.DeviceID, StreamDuration:c.StreamDuration}),nil
 }

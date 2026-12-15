@@ -111,6 +111,7 @@ type SessionConfig struct {
 	Token       *AccessToken
 	ServerAddr  string       // P2P server address (auto-discovered if empty)
 	CameraLanIP string       // camera's LAN IP for direct connection
+	StreamDuration time.Duration // optional bounded diagnostic window after START
 	DeviceName  string       // target device name filter
 	H264Writer  io.Writer    // receives decoded H.264 data (optional)
 	Devices     []DeviceInfo // pre-populated device list (skips initInfo if set)
@@ -249,6 +250,9 @@ func (s *Session) nextSqnum() uint32 {
 // Run executes the full P2P session lifecycle. Blocks until session ends or error.
 func (s *Session) Run(deviceID string) error {
 	defer s.Close()
+	ip, err := netip.ParseAddr(s.cfg.CameraLanIP)
+	if err != nil || !ip.Is4() || !ip.IsPrivate() || s.cfg.Token == nil || deviceID == "" { return fmt.Errorf("exact device ID, credentials and private IPv4 required") }
+	s.cfg.DeviceName = deviceID
 
 	// Phase 1: Connect to P2P server
 	if err := s.connect(); err != nil {
@@ -270,6 +274,11 @@ func (s *Session) Run(deviceID string) error {
 	if err := s.initInfo(); err != nil {
 		return fmt.Errorf("initInfo: %w", err)
 	}
+
+	// Never call the first device as a fallback when an exact ID was requested.
+	target, err := exactDevice(s.devices, deviceID)
+	if err != nil { return err }
+	s.targetDev = target
 
 	// Phase 4: Network detect probe
 	s.networkDetect()
@@ -903,6 +912,7 @@ func (s *Session) probeAndWait(callingRelayIP net.IP, callingRelayPort uint16,
 		}
 
 		if n < 2 || !s.localMediaPeer(fromAddr) { continue }
+		if buf[0] == 0xC0 && (buf[1]>>5)&3 != 0 { continue } // reject relay headers
 
 		isFromServer := false
 
@@ -1162,23 +1172,13 @@ func (s *Session) streamLoop() error {
 	s.dataKCP.LogPrefix = s.prefix + " DATA"
 	s.ctrlKCP.LogPrefix = s.prefix + " CTRL"
 
-	// KCP update goroutine
-	kcpDone := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(10 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-kcpDone:
-				return
-			case <-ticker.C:
-				now := uint32(time.Now().UnixMilli() & 0xFFFFFFFF)
-				s.dataKCP.Update(now)
-				s.ctrlKCP.Update(now)
-			}
-		}
-	}()
-	defer close(kcpDone)
+	// KCP updates are owned by the receive loop to avoid concurrent peer mutations.
+	updateKCP := func() {
+		now := uint32(time.Now().UnixMilli())
+		s.dataKCP.Update(now)
+		s.ctrlKCP.Update(now)
+	}
+	updateKCP()
 
 	// INITREQ retry loop
 	streamID := mathrand.Uint32()
@@ -1194,16 +1194,7 @@ func (s *Session) streamLoop() error {
 	initDeadline := time.Now().Add(60 * time.Second)
 
 	for retry := 0; !acceptReceived && time.Now().Before(initDeadline); retry++ {
-		// Check for late TCP relay
-		if s.tcpRelay == nil {
-			select {
-			case c := <-make(chan net.Conn): // non-blocking check handled below
-				if c != nil {
-					s.tcpRelay = c
-				}
-			default:
-			}
-		}
+		updateKCP()
 
 		ts := uint32(time.Now().UnixMilli() & 0xFFFFFFFF)
 		if kcpSN > 0 {
@@ -1226,13 +1217,17 @@ func (s *Session) streamLoop() error {
 			if remaining < 10*time.Millisecond {
 				remaining = 10 * time.Millisecond
 			}
+			updateKCP()
+			if remaining > 10*time.Millisecond { remaining = 10*time.Millisecond }
 			pc.SetReadDeadline(time.Now().Add(remaining))
 			n, fromAddr, readErr := pc.ReadFromUDP(buf)
 			if readErr != nil {
-				break
+				if e, ok := readErr.(net.Error); ok && e.Timeout() { continue }
+				return fmt.Errorf("camera receive failed during negotiation: %w", readErr)
 			}
 
 			if n < 2 || !s.localMediaPeer(fromAddr) { continue }
+		if buf[0] == 0xC0 && (buf[1]>>5)&3 != 0 { continue } // reject relay headers
 
 			isFromServer := false
 
@@ -1321,7 +1316,10 @@ func (s *Session) streamLoop() error {
 	lastOnlineSocket := time.Now()
 	lastMeterProbe := time.Now()
 
+	started := time.Now()
 	for !s.isClosed() {
+		if s.cfg.StreamDuration > 0 && time.Since(started) >= s.cfg.StreamDuration { return nil }
+		updateKCP()
 		// Heartbeat every 40 seconds (SDK uses 35-50s)
 		if time.Since(lastHeartbeat) > 40*time.Second {
 			hb := BuildHeartbeat(token, s.routingSessionID, s.nextSqnum(), result.SessionKey, s.pwdKey)
@@ -1372,7 +1370,7 @@ func (s *Session) streamLoop() error {
 			lastStatus = time.Now()
 		}
 
-		pc.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+		pc.SetReadDeadline(time.Now().Add(10 * time.Millisecond))
 		n, fromAddr, readErr := pc.ReadFromUDP(buf)
 		if readErr != nil {
 			// Check KCP receive queues even on timeout
@@ -1382,6 +1380,7 @@ func (s *Session) streamLoop() error {
 		s.rawUDPPkts++
 
 		if n < 2 || !s.localMediaPeer(fromAddr) { continue }
+		if buf[0] == 0xC0 && (buf[1]>>5)&3 != 0 { continue } // reject relay headers
 
 		isFromServer := false
 
@@ -1572,4 +1571,13 @@ func (s *Session) localMediaPeer(addr *net.UDPAddr) bool {
  if addr == nil || addr.Port <= 0 { return false }
  ip, err := netip.ParseAddr(s.cfg.CameraLanIP)
  return err == nil && ip.Is4() && ip.IsPrivate() && addr.IP.Equal(net.IP(ip.AsSlice()))
+}
+
+// exactDevice refuses missing and ambiguous device identities.
+func exactDevice(devices []DeviceInfo, id string) (DeviceInfo, error) {
+ var found DeviceInfo
+ count := 0
+ for _, d := range devices { if d.Name == id && d.TID != 0 { found = d; count++ } }
+ if id == "" || count != 1 { return DeviceInfo{}, fmt.Errorf("requested Gwell device not uniquely present in session") }
+ return found,nil
 }
