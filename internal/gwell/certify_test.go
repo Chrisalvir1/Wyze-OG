@@ -360,33 +360,32 @@ func TestBuildInitInfoMsg(t *testing.T) {
 		t.Errorf("frame size: got %d, want 62", len(frame))
 	}
 
-	// Decrypt with mode 2
-	DecryptID(frame, pwdKey)
-	// Mode 2 decryption with session key
-	if len(frame) >= 0x14 {
-		sessionKey.DecryptBlock(frame[0x0C:0x14])
+	// Upstream implementation status documents this legacy test as a known failure.
+	// The A6 registration uses the access ID in the header, while the payload
+	// and sequence/checksum fields use the negotiated mode-2 session key.
+	// Hardware confirmation remains required.
+	if !DecryptFrameMode2(frame, sessionKey, pwdKey) {
+		t.Fatal("invalid mode-2 checksum")
 	}
-	encLen := GetEncryptDataLen(frame)
-	end := 0x18 + encLen
-	if end > len(frame) {
-		end = len(frame)
+	if !VerifyChkval(frame) {
+		t.Fatal("invalid registration checksum")
 	}
-	for off := 0x18; off+8 <= end; off += 8 {
-		sessionKey.DecryptBlock(frame[off : off+8])
+	if binary.LittleEndian.Uint16(frame[2:4]) != 62 || binary.LittleEndian.Uint32(frame[12:16]) != 1 {
+		t.Fatal("unexpected registration length or sequence number")
 	}
 
 	// Verify
-	if frame[0] != ProtoEncrypted {
-		t.Errorf("proto: got 0x%02X, want 0x%02X (encrypted)", frame[0], ProtoEncrypted)
+	if frame[0] != ProtoPlaintext {
+		t.Errorf("proto: got 0x%02X, want 0x%02X (A6 registration)", frame[0], ProtoPlaintext)
 	}
 	if frame[1] != SubTypeInitInfoMsg {
 		t.Errorf("sub_type: got 0x%02X, want 0x%02X", frame[1], SubTypeInitInfoMsg)
 	}
 
-	// Verify session_id in word1/word2
+	// Verify access ID in word1/word2, not routing session ID.
 	w1w2 := binary.LittleEndian.Uint64(frame[4:12])
-	if w1w2 != sessionID {
-		t.Errorf("session_id: got 0x%016X, want 0x%016X", w1w2, sessionID)
+	if w1w2 != token.AccessID {
+		t.Errorf("access_id: got 0x%016X, want 0x%016X", w1w2, token.AccessID)
 	}
 
 	// Verify flags: encrypt_mode=2
@@ -401,7 +400,7 @@ func TestBuildInitInfoMsg(t *testing.T) {
 		t.Errorf("sub_mode: got %d, want 2", frame[27])
 	}
 
-	t.Logf("InitInfoMsg OK: %d bytes, flags=0x%08X, session_id=0x%016X",
+	t.Logf("InitInfoMsg OK: %d bytes, flags=0x%08X, access_id=0x%016X",
 		len(frame), flags, w1w2)
 }
 
