@@ -29,6 +29,7 @@ type Endpoint struct {
  claimed bool
  finished bool
  closeOnce sync.Once
+ stopped chan struct{}
 }
 
 func New()(*Endpoint,error){
@@ -36,14 +37,14 @@ func New()(*Endpoint,error){
  if err!=nil{return nil,err}
  var b [24]byte
  if _,err=rand.Read(b[:]);err!=nil{l.Close();return nil,err}
- e:=&Endpoint{listener:l,path:"/"+hex.EncodeToString(b[:])+"/video.h264",queue:make(chan []byte,queueSize),ready:make(chan struct{}),done:make(chan struct{})}
+ e:=&Endpoint{listener:l,path:"/"+hex.EncodeToString(b[:])+"/video.h264",queue:make(chan []byte,queueSize),ready:make(chan struct{}),done:make(chan struct{}),stopped:make(chan struct{})}
  e.server=&http.Server{Handler:http.HandlerFunc(e.handle),ReadHeaderTimeout:3*time.Second,IdleTimeout:5*time.Second,MaxHeaderBytes:8192}
- go e.server.Serve(l)
+ go func(){_ = e.server.Serve(l);close(e.stopped)}()
  return e,nil
 }
 func(e *Endpoint) URL()string{return "http://"+e.listener.Addr().String()+e.path}
 func(e *Endpoint) Wait(ctx context.Context)error{
- select{case <-e.ready:return nil;case <-e.done:return io.ErrClosedPipe;case <-ctx.Done():return ctx.Err()}
+ select{case <-e.ready:return nil;case <-e.done:return io.ErrClosedPipe;case <-e.stopped:return errors.New("local HTTP listener stopped before consumer connected");case <-ctx.Done():return ctx.Err()}
 }
 // Finish ends the byte stream after draining accepted chunks.
 func(e *Endpoint) Finish(){

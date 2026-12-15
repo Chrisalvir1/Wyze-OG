@@ -11,6 +11,7 @@ import (
  "github.com/Chrisalvir1/Wyze-OG/internal/localvideo"
  "net/netip"
  "os"
+ "os/exec"
  "time"
 
  "github.com/Chrisalvir1/Wyze-OG/internal/gwellbridge"
@@ -46,7 +47,14 @@ func run() error {
  out:=flag.String("out","","optional new private raw H.264 file (never overwritten)")
  cacheDir:=flag.String("cache","","optional private directory for account tokens and HTTP cooldown")
  serve:=flag.Bool("serve",false,"serve one local HTTP H.264 consumer for diagnostic")
+ play:=flag.Bool("play",false,"automatically open FFplay for this diagnostic only")
+ replay:=flag.String("replay","","offline replay of a previously saved raw H264 sample; no Wyze requests")
  flag.Parse()
+ if *replay!="" {
+  if !*play || *out!="" || *serve {return errors.New("-replay requires -play and cannot be combined with -out or -serve")}
+  return replaySample(*replay)
+ }
+ if *play {if _,err:=exec.LookPath("ffplay");err!=nil{return errors.New("ffplay not found; install for diagnostics only")}}
  addr,err:=netip.ParseAddr(*ip)
  if err!=nil || !addr.Is4() || !addr.IsPrivate() || *device=="" || *duration<5*time.Second || *duration>60*time.Second{return errors.New("exact device, private IPv4 and duration of 5s to 60s required")}
  // Never print inherited packet dumps or session identifiers.
@@ -75,16 +83,22 @@ func run() error {
  fmt.Println("Mars registration OK")
  sink:=&counter{}
  var endpoint *localvideo.Endpoint
- if *serve {
+ var player *diagnosticPlayer
+ if *serve || *play {
   endpoint,err=localvideo.New()
   if err!=nil{return err}
   defer endpoint.Close()
-  fmt.Printf("Local H.264 URL (private): %s\n",endpoint.URL())
-  fmt.Println("Open this URL in a local consumer within 45 seconds.")
-  waitCtx,stop:=context.WithTimeout(context.Background(),45*time.Second)
-  err=endpoint.Wait(waitCtx)
-  stop()
-  if err!=nil{return err}
+  if *play {
+   player,err=startPlayer(endpoint.URL())
+   if err!=nil{return err}
+   defer player.Close()
+   fmt.Println("FFplay started automatically; waiting for local HTTP connection.")
+  }else{
+   fmt.Printf("Local H.264 URL (private): %s\n",endpoint.URL())
+   fmt.Println("Open this URL in a local consumer within 45 seconds.")
+  }
+  if err=waitReader(endpoint,player);err!=nil{return err}
+  fmt.Println("Local HTTP consumer connected.")
   sink.output=endpoint
  }
  var file *os.File
@@ -108,6 +122,7 @@ func run() error {
  if sink.writeErr!=nil{return fmt.Errorf("diagnostic output failed: %w",sink.writeErr)}
  if err!=nil{return err}
  if sink.bytes==0 || sink.sps==0 || sink.pps==0 || sink.idr==0{return errors.New("no complete H.264 parameter-set/keyframe evidence")}
+ if player!=nil {if err=player.Wait(15*time.Second);err!=nil{return err}}
  fmt.Println("H.264 Annex-B candidate data received; decode and packet capture still required.")
  if file!=nil {fmt.Println("Private raw H.264 sample saved; no transcoding performed.")} else {fmt.Println("No video saved.")}
  return nil
