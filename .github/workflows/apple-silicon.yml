@@ -1,0 +1,28 @@
+name: Apple Silicon validation
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop, main]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15-arm64
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Verify native architecture
+        run: test "$(uname -m)" = arm64
+      - name: Protocol and bridge tests
+        run: go test -race ./internal/...
+      - name: SDK and plugin tests
+        run: go test ./...
+      - name: Static analysis
+        run: go vet ./...
+      - name: Build native plugin
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/wyze-og" ./src
