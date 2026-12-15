@@ -3,6 +3,7 @@
 package main
 
 import (
+ "bytes"
  "context"
  "crypto/rand"
  "encoding/hex"
@@ -20,6 +21,7 @@ import (
  "time"
 
  "github.com/Chrisalvir1/Wyze-OG/internal/localvideo"
+ "github.com/Chrisalvir1/Wyze-OG/internal/stream"
 )
 
 const targetFrames=80
@@ -31,7 +33,7 @@ func config(source, name, addr string) ([]byte,error) {
   "rtsp":map[string]any{"listen":addr},
   "webrtc":map[string]any{"listen":"","ice_servers":[]string{}},
   "streams":map[string]any{name:source},
-  "log":map[string]any{"level":"error"},
+  "log":map[string]any{"level":"warn"},
  })
 }
 func childEnv()[]string{
@@ -91,10 +93,15 @@ func run()error{
  st,err:=f.Stat()
  if err!=nil{return err}
  if !st.Mode().IsRegular() || st.Size()<4 || st.Size()>64<<20{return errors.New("sample must be a regular H264 file up to 64 MiB")}
- var prefix [4]byte
- if _,err=io.ReadFull(f,prefix[:]);err!=nil{return err}
- if _,err=f.Seek(0,io.SeekStart);err!=nil{return err}
- fmt.Printf("Sample prefix: %x (go2rtc format detection)\n",prefix)
+ raw,err:=io.ReadAll(io.LimitReader(f,(64<<20)+1))
+ if err!=nil{return err}
+ if len(raw)<4 || len(raw)>64<<20{return errors.New("invalid sample size")}
+ fmt.Printf("Original sample prefix: %x\n",raw[:4])
+ normalized,stats,err:=stream.PrepareAnnexB(raw)
+ if err!=nil{return err}
+ fmt.Printf("Prepared prefix: %x; discarded leading bytes=%d; expanded start codes=%d; SPS=%d PPS=%d IDR=%d\n",normalized[:4],stats.LeadingBytes,stats.Expanded,stats.SPS,stats.PPS,stats.IDR)
+ fmt.Println("Sample normalization only; internal vendor framing is not yet verified.")
+ reader:=bytes.NewReader(normalized)
  e,err:=localvideo.New()
  if err!=nil{return err}
  defer e.Close()
@@ -115,8 +122,8 @@ func run()error{
  child:=exec.CommandContext(ctx,go2rtc,"-config",cfgPath)
  child.Dir=dir
  child.Env=childEnv()
- child.Stdout=io.Discard
- child.Stderr=io.Discard
+ child.Stdout=os.Stderr
+ child.Stderr=os.Stderr
  if err=child.Start();err!=nil{return err}
  stopped:=make(chan struct{})
  go func(){_ = child.Wait();close(stopped)}()
@@ -158,7 +165,7 @@ func run()error{
   case <-ctx.Done():return ctx.Err()
   case <-stopped:return errors.New("go2rtc exited during playback")
   case <-tick.C:
-   n,re:=f.Read(buf)
+   n,re:=reader.Read(buf)
    if n>0 {
     if _,err=e.Write(buf[:n]);err!=nil {
      // The decoder may already have reached its frame goal and disconnected.
