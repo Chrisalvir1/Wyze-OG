@@ -80,10 +80,7 @@ func(p *plugin) attach(c *cui.CameraDevice)error{
  for otherID,other:=range p.cameras{if otherID!=c.ID() && other.NativeID()==id && p.sources[otherID]!=nil{p.mu.Unlock();return errors.New("duplicate OG camera")}}
  var grant wyzeauth.GwellCredentials
  var issued time.Time
- var retryAt time.Time
- src,err:=hoststream.New(func(ctx context.Context,w io.Writer)error{
-  if time.Now().Before(retryAt){return errors.New("camera retry cooldown")}
-  defer func(){retryAt=time.Now().Add(5*time.Second)}()
+ src,err:=hoststream.NewShared(func(ctx context.Context,w io.Writer)error{
   if grant.AccessToken=="" || time.Since(issued)>10*time.Minute{
    authCtx,cancel:=context.WithTimeout(ctx,50*time.Second)
    err:=p.withAccount(authCtx,func(client *wyzeauth.Client,t wyzeauth.Tokens)error{
@@ -99,7 +96,7 @@ func(p *plugin) attach(c *cui.CameraDevice)error{
    if err!=nil{return err}
   }
   return gwellbridge.RunAttempt(ctx,gwellbridge.Config{DeviceID:id,LANIP:ip,AccessID:grant.AccessID,AccessToken:grant.AccessToken},w)
- })
+ },func(message string){p.Logger.Warn(message)})
  if err!=nil{p.mu.Unlock();return err}
  s:=&cameraSource{source:src,sourceID:hd.ID()}
  p.sources[c.ID()]=s

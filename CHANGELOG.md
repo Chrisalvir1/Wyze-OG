@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-beta.2 (unreleased)
+
+- Experimental shared upstream: one Gwell session per camera, independent of HTTP reader churn, bounded fan-out, fresh SPS per reader and automatic reconnect with bounded backoff. No new video runtime dependency or camera identity changes.
+- Added synthetic concurrent-reader and upstream recovery tests; physical validation pending. Audio is still not implemented; HomeKit logs showed AAC-ELD negotiation followed by an empty RTP output and zero transmitted video packets. Do not treat this change as an audio fix.
+
 ## 0.1.0-beta.1 (unreleased)
 
 - Native Go Gwell video diagnostic verified on Apple Silicon with Wyze Cam OG.
