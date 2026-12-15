@@ -17,16 +17,23 @@ func run() error {
  list:=flag.Bool("list",false,"list account GW_ devices (no media)")
  ip:=flag.String("ip","","match the cloud-reported private IPv4 address (discovery hint only)")
  register:=flag.Bool("register",false,"register the uniquely matched or explicitly selected device with Mars")
+ cacheDir:=flag.String("cache","","optional private directory for account tokens and HTTP cooldown")
  flag.Parse()
  if *device!="" && *ip!="" {return errors.New("use either -device or -ip, not both")}
  if *register && *device=="" && *ip=="" {return errors.New("-register requires -device or -ip")}
  c:=wyzeauth.New()
+ if *cacheDir!="" {
+  cache,err:=wyzeauth.OpenTokenCache(*cacheDir)
+  if err!=nil{return err}
+  defer cache.Close()
+  c.UseCache(cache)
+ }
  ctx,cancel:=context.WithTimeout(context.Background(),90*time.Second)
  defer cancel()
  creds:=wyzeauth.Credentials{Email:os.Getenv("WYZE_EMAIL"),Password:os.Getenv("WYZE_PASSWORD"),KeyID:os.Getenv("WYZE_KEY_ID"),APIKey:os.Getenv("WYZE_API_KEY")}
- tokens,err:=c.Login(ctx,creds)
+ tokens,err:=c.AccountTokens(ctx,creds)
  if err!=nil{return err}
- fmt.Println("Wyze account login OK. Tokens received (not displayed).")
+ fmt.Println("Wyze account tokens OK (not displayed).")
  selected:=*device
  if *list || *ip!="" || *device!="" {
   devices,err:=c.Devices(ctx,tokens.Access)

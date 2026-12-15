@@ -39,7 +39,7 @@ type GwellCredentials struct {
  AccessID string
  AccessToken string
 }
-type Client struct { http *http.Client; now func() time.Time }
+type Client struct { http *http.Client; now func() time.Time; cache *TokenCache }
 
 func New() *Client {
  return &Client{http: &http.Client{Timeout: 20*time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, now: time.Now}
@@ -51,6 +51,7 @@ func signature(token string, body []byte) string {
  return hex.EncodeToString(mac.Sum(nil))
 }
 func (c *Client) post(ctx context.Context, endpoint string, body []byte, headers map[string]string, dst any) error {
+ if c.cache!=nil {if err:=c.cache.check(c.now());err!=nil{return err}}
  req, err := http.NewRequestWithContext(ctx,http.MethodPost,endpoint,bytes.NewReader(body))
  if err!=nil { return errors.New("could not construct Wyze request") }
  req.Header.Set("Content-Type","application/json")
@@ -58,7 +59,14 @@ func (c *Client) post(ctx context.Context, endpoint string, body []byte, headers
  resp,err:=c.http.Do(req)
  if err!=nil { return errors.New("Wyze request failed (network or timeout)") }
  defer resp.Body.Close()
- if resp.StatusCode!=200 { return fmt.Errorf("Wyze HTTP status %d",resp.StatusCode) }
+ phase:="Mars registration"
+ switch endpoint {case loginURL:phase="account login";case refreshURL:phase="token refresh";case devicesURL:phase="device discovery"}
+ if resp.StatusCode==http.StatusTooManyRequests {
+  until:=retryDeadline(c.now(),resp.Header.Get("Retry-After"))
+  if c.cache!=nil {if err:=c.cache.block(until);err!=nil{return fmt.Errorf("Wyze %s HTTP 429; could not save cooldown: %w",phase,err)}}
+  return fmt.Errorf("Wyze %s HTTP 429; no automatic retry; do not retry before %s (local minimum if header absent)",phase,until.Format(time.RFC3339))
+ }
+ if resp.StatusCode!=200 { return fmt.Errorf("Wyze %s HTTP status %d",phase,resp.StatusCode) }
  data,err:=io.ReadAll(io.LimitReader(resp.Body,1048577))
  if err!=nil || len(data)>1048576 { return errors.New("invalid or oversized Wyze response") }
  if json.Unmarshal(data,dst)!=nil { return errors.New("invalid Wyze JSON response") }

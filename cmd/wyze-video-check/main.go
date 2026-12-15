@@ -43,6 +43,7 @@ func run() error {
  ip:=flag.String("ip","","camera private IPv4 address")
  duration:=flag.Duration("duration",20*time.Second,"capture duration after START (5s to 60s)")
  out:=flag.String("out","","optional new private raw H.264 file (never overwritten)")
+ cacheDir:=flag.String("cache","","optional private directory for account tokens and HTTP cooldown")
  flag.Parse()
  addr,err:=netip.ParseAddr(*ip)
  if err!=nil || !addr.Is4() || !addr.IsPrivate() || *device=="" || *duration<5*time.Second || *duration>60*time.Second{return errors.New("exact device, private IPv4 and duration of 5s to 60s required")}
@@ -53,9 +54,15 @@ func run() error {
  ctx,cancel:=context.WithTimeout(context.Background(),75*time.Second)
  defer cancel()
  c:=wyzeauth.New()
- tokens,err:=c.Login(ctx,wyzeauth.Credentials{Email:os.Getenv("WYZE_EMAIL"),Password:os.Getenv("WYZE_PASSWORD"),KeyID:os.Getenv("WYZE_KEY_ID"),APIKey:os.Getenv("WYZE_API_KEY")})
+ if *cacheDir!="" {
+  cache,err:=wyzeauth.OpenTokenCache(*cacheDir)
+  if err!=nil{return err}
+  defer cache.Close()
+  c.UseCache(cache)
+ }
+ tokens,err:=c.AccountTokens(ctx,wyzeauth.Credentials{Email:os.Getenv("WYZE_EMAIL"),Password:os.Getenv("WYZE_PASSWORD"),KeyID:os.Getenv("WYZE_KEY_ID"),APIKey:os.Getenv("WYZE_API_KEY")})
  if err!=nil{return err}
- fmt.Println("Wyze login OK")
+ fmt.Println("Wyze account tokens OK")
  ds,err:=c.Devices(ctx,tokens.Access)
  if err!=nil{return err}
  count:=0
