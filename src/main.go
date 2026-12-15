@@ -1,25 +1,116 @@
 package main
 
 import (
+ "context"
  "errors"
+ "io"
+ "log"
+ "strings"
+ "sync"
+ "time"
 
  cui "github.com/cameraui/sdk/go"
+ "github.com/Chrisalvir1/Wyze-OG/internal/gwellbridge"
+ "github.com/Chrisalvir1/Wyze-OG/internal/hoststream"
+ "github.com/Chrisalvir1/Wyze-OG/internal/wyzeauth"
 )
 
-type plugin struct { cui.BasePlugin }
+type cameraSource struct{source *hoststream.Source; sourceID string}
+func(s *cameraSource) StreamUrl(id string)(string,error){
+ if id!=s.sourceID{return "",errors.New("unsupported Wyze OG source")}
+ return s.source.URL(),nil
+}
+var _ cui.StreamingInterface=(*cameraSource)(nil)
 
-func newPlugin(logger *cui.Logger, api *cui.PluginAPI, storage *cui.DeviceStorage) cui.Plugin {
- return &plugin{BasePlugin: cui.NewBasePlugin(logger, api, storage)}
+type plugin struct{
+ cui.BasePlugin
+ mu sync.Mutex
+ accountMu sync.Mutex
+ cameras map[string]*cui.CameraDevice
+ sources map[string]*cameraSource
+ ready bool
+ devices []wyzeauth.Device
+ deviceAt,deviceRetry time.Time
 }
 
-var errTransportPending = errors.New("Wyze OG: Gwell transport is not implemented yet")
-
-func (p *plugin) ConfigureCameras(cameras []*cui.CameraDevice) error {
- if len(cameras) != 0 { return errTransportPending }
+func newPlugin(logger *cui.Logger,api *cui.PluginAPI,storage *cui.DeviceStorage)cui.Plugin{
+ p:=&plugin{BasePlugin:cui.NewBasePlugin(logger,api,storage),cameras:map[string]*cui.CameraDevice{},sources:map[string]*cameraSource{}}
+ api.On(string(cui.APIEventFinishLaunching),func(...any){p.start()})
+ api.On(string(cui.APIEventShutdown),func(...any){p.stop()})
+ return p
+}
+func(p *plugin) ConfigureCameras(cameras []*cui.CameraDevice)error{
+ p.mu.Lock();defer p.mu.Unlock()
+ for _,c:=range cameras{p.cameras[c.ID()]=c}
  return nil
 }
-
-func (p *plugin) OnCameraAdded(_ *cui.CameraDevice) error { return errTransportPending }
-func (p *plugin) OnCameraReleased(_ string) error { return nil }
-
-func main() { cui.Run(newPlugin) }
+func(p *plugin) start(){
+ p.mu.Lock();p.ready=true
+ cameras:=make([]*cui.CameraDevice,0,len(p.cameras))
+ for _,c:=range p.cameras{cameras=append(cameras,c)}
+ p.mu.Unlock()
+ for _,c:=range cameras{if err:=p.attach(c);err!=nil{p.Logger.Warn("Wyze OG initialization failed:",err)}}
+}
+func(p *plugin) stop(){
+ p.mu.Lock();p.ready=false
+ for _,s:=range p.sources{s.source.Close()}
+ p.sources=map[string]*cameraSource{}
+ p.mu.Unlock()
+}
+func(p *plugin) OnCameraAdded(c *cui.CameraDevice)error{
+ p.mu.Lock();p.cameras[c.ID()]=c;ready:=p.ready;p.mu.Unlock()
+ if ready{return p.attach(c)}
+ return nil
+}
+func(p *plugin) OnCameraReleased(id string)error{
+ p.mu.Lock();defer p.mu.Unlock()
+ if s:=p.sources[id];s!=nil{s.source.Close();delete(p.sources,id)}
+ delete(p.cameras,id)
+ return nil
+}
+func(p *plugin) attach(c *cui.CameraDevice)error{
+ id:=c.NativeID()
+ m,err:=p.addresses();if err!=nil{return err}
+ ip:=m[id]
+ if !strings.HasPrefix(id,"GW_GC1_") || !validIP(ip){return errors.New("missing OG identity or private LAN address")}
+ hd:=c.HighResolutionSource()
+ if hd==nil{return errors.New("missing HD source")}
+ p.mu.Lock()
+ if !p.ready || p.cameras[c.ID()]!=c || p.sources[c.ID()]!=nil{p.mu.Unlock();return nil}
+ for otherID,other:=range p.cameras{if otherID!=c.ID() && other.NativeID()==id && p.sources[otherID]!=nil{p.mu.Unlock();return errors.New("duplicate OG camera")}}
+ var grant wyzeauth.GwellCredentials
+ var issued time.Time
+ var retryAt time.Time
+ src,err:=hoststream.New(func(ctx context.Context,w io.Writer)error{
+  if time.Now().Before(retryAt){return errors.New("camera retry cooldown")}
+  defer func(){retryAt=time.Now().Add(5*time.Second)}()
+  if grant.AccessToken=="" || time.Since(issued)>10*time.Minute{
+   authCtx,cancel:=context.WithTimeout(ctx,50*time.Second)
+   err:=p.withAccount(authCtx,func(client *wyzeauth.Client,t wyzeauth.Tokens)error{
+    ds,e:=client.Devices(authCtx,t.Access);if e!=nil{return e}
+    count:=0
+    for _,d:=range ds{if d.ID==id&&og(d){count++}}
+    if count!=1{return errors.New("OG identity no longer verified")}
+    grant,e=client.Register(authCtx,t.Access,id)
+    if e==nil{issued=time.Now()}
+    return e
+   })
+   cancel()
+   if err!=nil{return err}
+  }
+  return gwellbridge.RunAttempt(ctx,gwellbridge.Config{DeviceID:id,LANIP:ip,AccessID:grant.AccessID,AccessToken:grant.AccessToken},w)
+ })
+ if err!=nil{p.mu.Unlock();return err}
+ s:=&cameraSource{source:src,sourceID:hd.ID()}
+ p.sources[c.ID()]=s
+ p.mu.Unlock()
+ if err=c.Implement(s);err!=nil{p.mu.Lock();if p.sources[c.ID()]==s{delete(p.sources,c.ID())};p.mu.Unlock();src.Close();return err}
+ p.mu.Lock();active:=p.ready&&p.sources[c.ID()]==s;p.mu.Unlock()
+ if !active{return errors.New("camera released during initialization")}
+ return c.Connect()
+}
+func main(){
+ // Inherited Gwell logs can contain session material. SDK logging is separate.
+ log.SetOutput(io.Discard)
+ cui.Run(newPlugin)
+}
