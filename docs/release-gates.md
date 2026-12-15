@@ -16,3 +16,9 @@ Required before release:
 - Camera.UI service autostart without user login must be verified separately on the Mac mini; plugin cannot guarantee host boot.
 
 No main/production changes. No tag or npm release created. CI artifacts are candidates for inspection, not installation.
+
+## Protected publishing workflow
+
+publish-beta.yml is now wired to beta tags and an explicit repository approval variable; docs/release-evidence.json defaults every required gate to false and scripts/check-release.mjs rejects missing evidence. The publish job uses a separate npm-beta environment, OIDC, and the exact archive from the verified build job. Configure environment approval, scope ownership, and npm trusted publishers for both packages (or approved bootstrap) before enabling. Publish the platform first. If platform publish succeeds but parent fails, inspect registry and recover deliberately; do not overwrite immutable versions. No public release or tag has been created, and the workflow is not yet promoted to main. Verify npm authentication and CLI version on actual runners.
+
+Official Camera.UI Wyze plugin README explicitly excludes Gwell live streaming (OG, OG Telephoto, OG 2025, Pan v4): https://github.com/cameraui/plugins/tree/main/camera-ui-wyze . Our native transport is distinct and must not replace or conflict with the official plugin. Its camera implementation uses SDK StreamUrl with discovered sources without fixed URL, confirming the integration pattern. The official Reolink Go plugin provides a model for lifecycle and persistent loopback bridge; it does not prove our integration. No copied official plugin code.

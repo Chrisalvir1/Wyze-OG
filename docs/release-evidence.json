@@ -1,0 +1,46 @@
+{
+  "upstreamLicense": {
+    "passed": false,
+    "evidence": ""
+  },
+  "lockedDependencies": {
+    "passed": false,
+    "evidence": ""
+  },
+  "hostSdk": {
+    "passed": false,
+    "evidence": ""
+  },
+  "gwellFraming": {
+    "passed": false,
+    "evidence": ""
+  },
+  "hostGo2rtc": {
+    "passed": false,
+    "evidence": ""
+  },
+  "restartRecovery": {
+    "passed": false,
+    "evidence": ""
+  },
+  "localMediaAudit": {
+    "passed": false,
+    "evidence": ""
+  },
+  "homekitAndMqtt": {
+    "passed": false,
+    "evidence": ""
+  },
+  "hardwareControls": {
+    "passed": false,
+    "evidence": ""
+  },
+  "talkAndTts": {
+    "passed": false,
+    "evidence": ""
+  },
+  "packageInstallRollback": {
+    "passed": false,
+    "evidence": ""
+  }
+}
