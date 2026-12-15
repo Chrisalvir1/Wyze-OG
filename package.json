@@ -1,0 +1,31 @@
+{
+  "name": "@chrisalvir1/camera-ui-wyze-og",
+  "displayName": "Wyze OG",
+  "version": "0.1.0-beta.1",
+  "private": true,
+  "description": "Native Wyze OG camera integration for camera.ui",
+  "author": "Chrisalvir",
+  "license": "MIT",
+  "type": "module",
+  "main": "./bundle/main.go",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Chrisalvir1/Wyze-OG.git"
+  },
+  "keywords": [
+    "camera-ui-plugin",
+    "wyze",
+    "gwell"
+  ],
+  "scripts": {
+    "build": "go build ./src",
+    "test": "go test ./...",
+    "lint": "go vet ./...",
+    "bundle": "cui bundle"
+  },
+  "devDependencies": {
+    "@camera.ui/cli": "0.2.8",
+    "@camera.ui/sdk": "1.5.5",
+    "typescript": "5.9.3"
+  }
+}
