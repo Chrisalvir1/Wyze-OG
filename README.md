@@ -14,6 +14,10 @@ Once the release gates pass, install @chrisalvir1/camera-ui-wyze-og from the Cam
 
 The experimental setup uses the plugin settings to enter the Wyze developer API credentials and discover GW_GC1 cameras. Adoption asks for the private camera IPv4 address; reserve that address in DHCP. Do not share credentials in issues or source code. The host settings contain masked credentials (encryption at rest has not been verified), and the account token cache uses a private directory under the service user's home. MFA is not implemented; do not disable account protections just to test this plugin.
 
+## Multiple OG cameras
+
+The plugin is designed for multiple GW_GC1 cameras on one Wyze account, with per-device native IDs, LAN address assignments, Mars credentials and loopback sources. Rescan to discover newly added cameras; already adopted IDs are omitted. Discovery is cached for up to five minutes. Cameras with the same nickname remain distinct; duplicate IDs and conflicting saved IP addresses are rejected. Assign a DHCP reservation per camera. The SDK adoption path currently requires manual LAN IPv4 entry because the tested cloud response did not include IP. Multiple simultaneous real cameras, independent recovery and account-level session limits are not yet hardware-validated. Do not interpret synthetic tests as a guarantee of unlimited cameras. One account per plugin installation is the current design.
+
 ## Development
 
 Run go mod tidy, go test -race ./..., and go vet ./... from the repo root. The package workflow builds the native binary and npm candidates for inspection. The repository package is private to prevent accidental root publication. See docs/release-gates.md and docs/release-evidence.json.

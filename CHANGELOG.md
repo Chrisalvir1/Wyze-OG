@@ -10,3 +10,4 @@
 - Added host-managed reusable loopback HTTP source and incremental SPS/start-code gate, with synthetic tests; no extra go2rtc process.
 - Added native camera lifecycle hooks and basic reconnect cooldown. Full host recovery and exact Gwell framing remain unverified.
 - Added gated GitHub Actions packaging and beta publication workflow. No npm release or stable latest tag has been created.
+- Hardened multi-OG discovery and address assignment; added synthetic concurrent source isolation and duplicate-identity tests. Hardware concurrency validation remains pending.

@@ -54,9 +54,7 @@ func(p *plugin) OnDiscoverCameras()([]cui.DiscoveredCamera,error){
  p.mu.Lock();defer p.mu.Unlock()
  adopted:=map[string]bool{}
  for _,c:=range p.cameras{adopted[c.NativeID()]=true}
- out:=[]cui.DiscoveredCamera{}
- for _,d:=range ds{if og(d)&&!adopted[d.ID]{out=append(out,cui.DiscoveredCamera{ID:d.ID,Name:d.Name,Manufacturer:"Wyze",Model:d.Model})}}
- return out,nil
+ return availableOG(ds,adopted),nil
 }
 func(p *plugin) OnGetCameraSettings(_ cui.DiscoveredCamera)([]cui.JsonSchema,error){
  return []cui.JsonSchema{{Type:cui.JsonSchemaTypeString,Key:"lanIP",Title:"Camera private IPv4 address",Required:true}},nil
@@ -71,7 +69,30 @@ func(p *plugin) OnAdoptCamera(cam cui.DiscoveredCamera,settings map[string]any)(
  p.mu.Lock();defer p.mu.Unlock()
  for _,c:=range p.cameras{if c.NativeID()==d.ID{return nil,errors.New("OG already adopted")}}
  m,err:=p.addresses();if err!=nil{return nil,err}
- m[d.ID]=ip;data,err:=json.Marshal(m);if err!=nil{return nil,err}
+ if err=assignAddress(m,d.ID,ip);err!=nil{return nil,err}
+ data,err:=json.Marshal(m);if err!=nil{return nil,err}
  if err=p.Storage.SetValue("cameraAddresses",string(data));err!=nil{return nil,err}
  return map[string]any{"name":d.Name,"nativeId":d.ID,"isCloud":false,"type":"camera","info":map[string]any{"manufacturer":"Wyze","model":d.Model},"sources":[]map[string]any{{"name":"HD Stream","role":"high-resolution","useForSnapshot":true,"hotMode":false,"preload":false}}},nil
+}
+
+ // availableOG filters by stable identity, never by nickname or list position.
+ // Ambiguous duplicate IDs are excluded until the account inventory is consistent.
+func availableOG(ds []wyzeauth.Device,adopted map[string]bool)[]cui.DiscoveredCamera{
+ counts:=map[string]int{}
+ for _,d:=range ds{counts[d.ID]++}
+ out:=[]cui.DiscoveredCamera{}
+ for _,d:=range ds{
+  if og(d)&&counts[d.ID]==1&&!adopted[d.ID]{
+   out=append(out,cui.DiscoveredCamera{ID:d.ID,Name:d.Name,Manufacturer:"Wyze",Model:d.Model})
+  }
+ }
+ return out
+}
+func assignAddress(m map[string]string,id,ip string)error{
+ if m==nil || !validIP(ip){return errors.New("invalid private IPv4 assignment")}
+ for other,addr:=range m{
+  if other!=id && addr==ip{return errors.New("LAN IP already assigned to another OG; verify addresses")}
+ }
+ m[id]=ip
+ return nil
 }
