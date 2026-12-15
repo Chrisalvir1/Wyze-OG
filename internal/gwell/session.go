@@ -691,13 +691,13 @@ func (s *Session) calling() error {
 
 	// Start relay activation goroutines
 	tcpRelayChan := make(chan net.Conn, 1)
-	s.startRelayActivation(tcpRelayChan)
+	// Relay activation deliberately disabled: media must remain on LAN.
 
 	// Probe loop: PortStatReq + detect + wait for CREATE_KCP
 	s.probeAndWait(callingRelayIP, callingRelayPort, peerOuterPort, peerOuterIP, tcpRelayChan)
 
 	// Setup transport priority
-	s.setupTransport(callingRelayIP, callingRelayPort, peerOuterIP, peerOuterPort, tcpRelayChan)
+	if len(s.lanMTPAddrs) == 0 { return fmt.Errorf("no local camera transport; relay disabled") }
 
 	s.state = StateTransfer
 	return nil
@@ -902,7 +902,9 @@ func (s *Session) probeAndWait(callingRelayIP net.IP, callingRelayPort uint16,
 			continue
 		}
 
-		isFromServer := fromAddr.IP.Equal(s.serverUDPAddr.IP) && fromAddr.Port == s.serverUDPAddr.Port
+		if n < 2 || !s.localMediaPeer(fromAddr) { continue }
+
+		isFromServer := false
 
 		if buf[0] == 0xC0 {
 			// Track MTP source addresses
@@ -939,7 +941,7 @@ func (s *Session) probeAndWait(callingRelayIP net.IP, callingRelayPort uint16,
 					raddr, _ := net.ResolveUDPAddr("udp", fmt.Sprintf("%s:%d", ra.IP, ra.Port))
 					if raddr != nil {
 						extFrame := BuildExtendedMTPFrame(respPayload, s.targetDev.TID, true)
-						pc.WriteToUDP(extFrame, raddr)
+						_ = extFrame // relay media disabled
 					}
 				}
 
@@ -957,7 +959,7 @@ func (s *Session) probeAndWait(callingRelayIP net.IP, callingRelayPort uint16,
 						raddr, _ := net.ResolveUDPAddr("udp", fmt.Sprintf("%s:%d", ra.IP, ra.Port))
 						if raddr != nil {
 							extFrame := BuildExtendedMTPFrame(earlyKCP, s.targetDev.TID, true)
-							pc.WriteToUDP(extFrame, raddr)
+							_ = extFrame // relay media disabled
 						}
 					}
 				}
@@ -1012,6 +1014,7 @@ func isCameraLanIP(ip net.IP) bool {
 // addLanMTPAddr adds a new LAN MTP address if not already tracked.
 // Only private/LAN IPs are accepted — public relay server IPs are filtered out.
 func (s *Session) addLanMTPAddr(addr *net.UDPAddr) {
+ if !s.localMediaPeer(addr) { return }
 	if addr == nil {
 		return
 	}
@@ -1096,25 +1099,7 @@ func (s *Session) sendMTP(data []byte) {
 		return
 	}
 
-	// Fallback: no LAN addresses, use relay paths
-	if s.tcpRelay != nil {
-		tcpData := make([]byte, len(data))
-		copy(tcpData, data)
-		if len(tcpData) > 1 {
-			tcpData[1] &^= 0x10
-		}
-		s.tcpRelay.SetWriteDeadline(time.Now().Add(3 * time.Second))
-		s.tcpRelay.Write(tcpData)
-	}
-
-	if len(data) > 6 && data[0] == 0xC0 {
-		payload := data[6:]
-		urgent := data[1]&0x80 != 0
-		for _, rt := range s.udpRelayTargets {
-			extFrame := BuildExtendedMTPFrame(payload, s.targetDev.TID, urgent)
-			s.pc.WriteToUDP(extFrame, rt.Addr)
-		}
-	}
+	// No relay fallback.
 }
 
 // streamLoop sets up KCP sessions and streams H.264 video.
@@ -1165,19 +1150,7 @@ func (s *Session) streamLoop() error {
 			return
 		}
 
-		// Fallback: no LAN addresses available, use relay paths
-		for _, rt := range s.udpRelayTargets {
-			extFrame := BuildExtendedMTPFrame(payload, s.targetDev.TID, false)
-			s.pc.WriteToUDP(extFrame, rt.Addr)
-		}
-		if s.tcpRelay != nil {
-			tcpData := make([]byte, len(stdFrame))
-			copy(tcpData, stdFrame)
-			if len(tcpData) > 1 {
-				tcpData[1] &^= 0x10
-			}
-			s.tcpRelay.Write(tcpData)
-		}
+		// No relay fallback.
 	}
 
 	s.dataKCP = NewKCPConn(s.convData, kcpOutputFn)
@@ -1259,7 +1232,9 @@ func (s *Session) streamLoop() error {
 				break
 			}
 
-			isFromServer := fromAddr.IP.Equal(s.serverUDPAddr.IP) && fromAddr.Port == s.serverUDPAddr.Port
+			if n < 2 || !s.localMediaPeer(fromAddr) { continue }
+
+			isFromServer := false
 
 			if buf[0] == 0xC0 {
 				if !isFromServer {
@@ -1406,7 +1381,9 @@ func (s *Session) streamLoop() error {
 		}
 		s.rawUDPPkts++
 
-		isFromServer := fromAddr.IP.Equal(s.serverUDPAddr.IP) && fromAddr.Port == s.serverUDPAddr.Port
+		if n < 2 || !s.localMediaPeer(fromAddr) { continue }
+
+		isFromServer := false
 
 		if buf[0] == 0xC0 {
 			s.lastDataFrom = fromAddr.String()
@@ -1588,4 +1565,11 @@ func (s *Session) drainKCPRecv() {
 			DecryptMTPPayload(data, s.mtpRC5Ctx, "CTRL")
 		}
 	}
+}
+
+// localMediaPeer accepts only the configured private camera IPv4 address.
+func (s *Session) localMediaPeer(addr *net.UDPAddr) bool {
+ if addr == nil || addr.Port <= 0 { return false }
+ ip, err := netip.ParseAddr(s.cfg.CameraLanIP)
+ return err == nil && ip.Is4() && ip.IsPrivate() && addr.IP.Equal(net.IP(ip.AsSlice()))
 }
