@@ -8,6 +8,7 @@ import (
  "fmt"
  "io"
  "log"
+ "github.com/Chrisalvir1/Wyze-OG/internal/localvideo"
  "net/netip"
  "os"
  "time"
@@ -44,6 +45,7 @@ func run() error {
  duration:=flag.Duration("duration",20*time.Second,"capture duration after START (5s to 60s)")
  out:=flag.String("out","","optional new private raw H.264 file (never overwritten)")
  cacheDir:=flag.String("cache","","optional private directory for account tokens and HTTP cooldown")
+ serve:=flag.Bool("serve",false,"serve one local HTTP H.264 consumer for diagnostic")
  flag.Parse()
  addr,err:=netip.ParseAddr(*ip)
  if err!=nil || !addr.Is4() || !addr.IsPrivate() || *device=="" || *duration<5*time.Second || *duration>60*time.Second{return errors.New("exact device, private IPv4 and duration of 5s to 60s required")}
@@ -72,23 +74,38 @@ func run() error {
  if err!=nil{return err}
  fmt.Println("Mars registration OK")
  sink:=&counter{}
+ var endpoint *localvideo.Endpoint
+ if *serve {
+  endpoint,err=localvideo.New()
+  if err!=nil{return err}
+  defer endpoint.Close()
+  fmt.Printf("Local H.264 URL (private): %s\n",endpoint.URL())
+  fmt.Println("Open this URL in a local consumer within 45 seconds.")
+  waitCtx,stop:=context.WithTimeout(context.Background(),45*time.Second)
+  err=endpoint.Wait(waitCtx)
+  stop()
+  if err!=nil{return err}
+  sink.output=endpoint
+ }
  var file *os.File
  if *out!="" {
   file,err=os.OpenFile(*out,os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600)
   if err!=nil{return fmt.Errorf("cannot create new private sample: %w",err)}
   defer file.Close()
-  sink.output=file
+  if sink.output!=nil {sink.output=io.MultiWriter(file,sink.output)} else {sink.output=file}
  }
  sess,err:=gwellbridge.New(gwellbridge.Config{DeviceID:*device,LANIP:*ip,AccessID:g.AccessID,AccessToken:g.AccessToken,StreamDuration:*duration},sink)
  if err!=nil{return err}
  fmt.Println("Negotiating local video; cloud signaling may be used, relay media disabled.")
  err=sess.Run(*device)
+ if endpoint!=nil {endpoint.Finish()}
  fmt.Printf("Media bytes=%d AnnexB candidates SPS=%d PPS=%d IDR=%d\n",sink.bytes,sink.sps,sink.pps,sink.idr)
  if file!=nil {
   closeErr:=file.Close()
   if sink.writeErr!=nil{return fmt.Errorf("sample write failed; output may be incomplete: %w",sink.writeErr)}
   if closeErr!=nil{return fmt.Errorf("sample close failed: %w",closeErr)}
  }
+ if sink.writeErr!=nil{return fmt.Errorf("diagnostic output failed: %w",sink.writeErr)}
  if err!=nil{return err}
  if sink.bytes==0 || sink.sps==0 || sink.pps==0 || sink.idr==0{return errors.New("no complete H.264 parameter-set/keyframe evidence")}
  fmt.Println("H.264 Annex-B candidate data received; decode and packet capture still required.")
