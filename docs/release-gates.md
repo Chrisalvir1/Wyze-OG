@@ -1,6 +1,6 @@
 # Release gates: 0.1.0-beta.1
 
-Status: NOT approved for public distribution or production installation. Experimental SDK entrypoint and native bundle now exist; real host streaming and restart validation remain pending.
+Status: NOT approved for public distribution or production installation. Experimental SDK entrypoint and native bundle now exist; first real host live-video smoke test succeeded; sustained streaming, recovery and remaining release validation are pending.
 
 Package name @chrisalvir1/camera-ui-wyze-og, platform package @chrisalvir1/camera-ui-wyze-og-darwin-arm64. Apple Silicon only for beta. Camera.UI store requires camera-ui-plugin keyword and package name prefix; enable beta versions to see prereleases. Official CLI v0.2.8 produces bundle.zip, contract metadata and platform package; platform package must be published before parent. See https://docs.cameraui.com/plugins/ and https://github.com/cameraui/cli/blob/v0.2.8/src/commands/publish.ts .
 
@@ -32,3 +32,7 @@ Release sequence: validate on develop, review and merge to main, finalize README
 ## Local bundle validation (2026-12-15)
 
 User terminal confirmed a successful Apple Silicon production build with Node.js 26.15.0 and npm 11.21.3: 33 installed packages, npm audit reported zero vulnerabilities, native Go build and contract validation passed, protocolLevel 2, one darwin-arm64 optional platform package, 11 MB native binary, 14 KB bundle.zip. Only logo.png is missing. This is build evidence, not a host compatibility or hardware concurrency test. Workflows now request Node 26.15.0; hosted runner availability and npm version must still be verified. Exact local go.mod/go.sum/package-lock.json must be committed before locked CI; no release gates are marked passed. Next test: CLI local deploy to isolated Camera.UI instance, then real OG discovery and stream playback using host go2rtc. Do not upload credentials or local bundle outputs.
+
+## First real Camera.UI host smoke test (2026-12-15)
+
+User reported working video and provided screenshots of the running local v0.1.0-beta.1 plugin and its adopted camera in Camera.UI live view. CLI authentication and local deployment to the Mac mini succeeded. This confirms a working first host video path as observed by the user, using the plugin architecture intended for host-managed go2rtc. No screenshot, private imagery, LAN address, credentials or tokens are stored here. No independent packet capture, codec/latency inspection, sustained playback, host or camera restart, simultaneous camera test, snapshots, recording, HomeKit/HKSV, MQTT, audio or controls were validated by this evidence. All publication gates remain unchanged. Next perform non-disruptive playback/reopen tests and inspect stream diagnostics, then test the OG-only recovery and recording path before any whole-host restart. The installed experimental beta is local, not an npm release.

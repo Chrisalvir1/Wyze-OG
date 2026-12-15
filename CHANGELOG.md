@@ -12,3 +12,4 @@
 - Added gated GitHub Actions packaging and beta publication workflow. No npm release or stable latest tag has been created.
 - Hardened multi-OG discovery and address assignment; added synthetic concurrent source isolation and duplicate-identity tests. Hardware concurrency validation remains pending.
 - Verified Camera.UI CLI v0.2.8 production bundle on Apple Silicon with Node.js 26.15.0 and npm 11.21.3. Contract validation passed, protocol level 2, 11 MB native binary and 14 KB bundle archive. npm reported zero vulnerabilities in that local install. Logo remains missing; host installation and runtime validation remain pending.
+- First real Camera.UI host smoke test (2026-12-15): user confirmed local beta installation, active plugin UI and visible live video from an adopted Wyze Cam OG on Mac mini. Sustained playback, exact stream properties, recording, recovery, audio and controls remain unverified.
