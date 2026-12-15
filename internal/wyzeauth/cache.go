@@ -24,20 +24,21 @@ type cacheState struct {
  Issued time.Time
  BlockedUntil time.Time
 }
-type TokenCache struct { dir string; state cacheState }
+type TokenCache struct { dir string; state cacheState; lock *os.File }
 func OpenTokenCache(dir string)(*TokenCache,error){
  if !filepath.IsAbs(dir){return nil,errors.New("cache directory must be an absolute path outside the repository")}
  if err:=os.Mkdir(dir,0700);err!=nil && !os.IsExist(err){return nil,err}
  st,err:=os.Lstat(dir)
  if err!=nil || !st.IsDir() || st.Mode().Perm()&0077!=0{return nil,errors.New("cache directory must be private (0700), not a symlink")}
- // Refuse concurrent diagnostics. A crash may leave a lock, requiring manual
- // removal after verifying no process is using the directory.
- if err=os.Mkdir(filepath.Join(dir,"lock"),0700);err!=nil{return nil,errors.New("cache is locked or unavailable; do not run concurrent diagnostics")}
- c:=&TokenCache{dir:dir}
+ // An OS-owned lock is released on process exit, even after power loss.
+ // Do not use the new cache concurrently with legacy binaries.
+ lock,err:=lockCache(dir)
+ if err!=nil{return nil,err}
+ c:=&TokenCache{dir:dir,lock:lock}
  if err=c.load();err!=nil{c.Close();return nil,err}
  return c,nil
 }
-func(c *TokenCache) Close(){_ = os.Remove(filepath.Join(c.dir,"lock"))}
+func(c *TokenCache) Close(){if c.lock!=nil{_ = c.lock.Close();c.lock=nil}}
 func(c *TokenCache) load()error{
  path:=filepath.Join(c.dir,"state.json")
  st,err:=os.Lstat(path)

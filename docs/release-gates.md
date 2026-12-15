@@ -1,0 +1,18 @@
+# Release gates: 0.1.0-beta.1
+
+Status: NOT approved for public distribution or installation. The plugin entrypoint still rejects configured cameras. The diagnostic engine is not an installable integration.
+
+Package name @chrisalvir1/camera-ui-wyze-og, platform package @chrisalvir1/camera-ui-wyze-og-darwin-arm64. Apple Silicon only for beta. Camera.UI store requires camera-ui-plugin keyword and package name prefix; enable beta versions to see prereleases. Official CLI v0.2.8 produces bundle.zip, contract metadata and platform package; platform package must be published before parent. See https://docs.cameraui.com/plugins/ and https://github.com/cameraui/cli/blob/v0.2.8/src/commands/publish.ts .
+
+The new CI workflow bundles and packs both packages for inspection only. It resolves missing lockfiles into an artifact; maintainers must commit those exact verified go.mod, go.sum and package-lock.json before a reproducible release. SDK Go v1.5.6 and JS v1.5.5, CLI v0.2.8, TS 5.9.3 remain pinned until the registry and SDK protocol compatibility are validated; do not blindly upgrade. Run dependency review and vulnerability scans. No npm publication credentials are requested or configured. After all gates pass, enable a separately reviewed protected publish job using npm trusted publishing (each platform and parent package must be authorized), publish beta not latest. Private GitHub repos cannot produce public npm provenance. First publish/bootstrap and scope ownership may need npm account action. Never store secrets in repo.
+
+Required before release:
+- Verify offline go2rtc prefix fix, actual host bundled go2rtc, correct Gwell AV framing and timing; no diagnostic FFmpeg dependency.
+- Wire persistent camera discovery/adoption, native source lifecycle and stable identities to SDK; use host go2rtc only, no independent runtime daemon.
+- Test reconnect, camera restart, host restart, power interruption, token refresh and rate-limit handling, no duplicate streams. The new OS-owned cache lock is crash-safe for new binaries, but do not run old diagnostic binaries concurrently during migration; old lock directory is no longer used. Validate on Mac mini, not just M2 diagnostic.
+- Test snapshots, motion, HKSV, actual spotlight/siren controls and MQTT exports; implement and test microphone, Talk and HA TTS as requested. Do not advertise unsupported functions.
+- Verify third-party Gwell copyright and MIT notice before public packaging; see internal/gwell/UPSTREAM.md. No credentials or private video may be included.
+- Review package contents and native architecture; verify local installation using official CLI deploy in isolated Camera.UI, then beta registry install and update/rollback without changing existing cameras.
+- Camera.UI service autostart without user login must be verified separately on the Mac mini; plugin cannot guarantee host boot.
+
+No main/production changes. No tag or npm release created. CI artifacts are candidates for inspection, not installation.

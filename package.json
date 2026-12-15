@@ -3,7 +3,7 @@
   "displayName": "Wyze OG",
   "version": "0.1.0-beta.1",
   "private": true,
-  "description": "Native Wyze OG camera integration for camera.ui",
+  "description": "Native Wyze Cam OG integration for camera.ui (experimental)",
   "author": "Chrisalvir",
   "license": "MIT",
   "type": "module",
@@ -21,11 +21,22 @@
     "build": "go build ./src",
     "test": "go test ./...",
     "lint": "go vet ./...",
-    "bundle": "cui bundle"
+    "bundle": "cui bundle",
+    "publish:beta": "cui publish --beta --yes"
   },
   "devDependencies": {
     "@camera.ui/cli": "0.2.8",
     "@camera.ui/sdk": "1.5.5",
     "typescript": "5.9.3"
+  },
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "allowScripts": {
+    "esbuild": true,
+    "fsevents": true
   }
 }

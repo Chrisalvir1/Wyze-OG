@@ -1,0 +1,57 @@
+name: Prepare Camera.UI beta packages
+on:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wyze-package-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    runs-on: macos-15-arm64
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - name: Resolve dependencies
+        run: |
+          go mod tidy
+          go mod verify
+          if test -f package-lock.json; then npm ci; else npm install --package-lock; fi
+          npm ls --depth=0
+          go list -m -u all
+      - name: Verify plugin
+        run: |
+          test "$(uname -m)" = arm64
+          go test -race ./...
+          go vet ./...
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/wyze-og" ./src
+      - name: Bundle with Camera.UI CLI
+        run: npm run bundle
+      - name: Pack for inspection, without publication
+        run: |
+          set -eu
+          test -s bundle/bundle.zip
+          test -d bundle/platforms/darwin-arm64
+          mkdir -p "$RUNNER_TEMP/wyze-pack"
+          npm pack ./bundle/platforms/darwin-arm64 --pack-destination "$RUNNER_TEMP/wyze-pack"
+          npm pack ./bundle --pack-destination "$RUNNER_TEMP/wyze-pack"
+          cp go.mod go.sum package-lock.json "$RUNNER_TEMP/wyze-pack/"
+          ls -lh "$RUNNER_TEMP/wyze-pack"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wyze-og-beta-candidate-not-for-install
+          path: ${{ runner.temp }}/wyze-pack/
+          if-no-files-found: error
+          retention-days: 7
