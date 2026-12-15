@@ -16,8 +16,14 @@ import (
  "github.com/Chrisalvir1/Wyze-OG/internal/wyzeauth"
 )
 
-type counter struct { bytes int64; zeros int; header bool; sps,pps,idr int }
+type counter struct { bytes int64; zeros int; header bool; sps,pps,idr int; output io.Writer; writeErr error }
 func (c *counter) Write(p []byte)(int,error){
+ if c.writeErr!=nil {return 0,c.writeErr}
+ if c.output!=nil {
+  n,err:=c.output.Write(p)
+  if err==nil && n!=len(p){err=io.ErrShortWrite}
+  if err!=nil{c.writeErr=err;return n,err}
+ }
  c.bytes+=int64(len(p))
  for _,b:=range p{
   if c.header {
@@ -36,12 +42,13 @@ func run() error {
  device:=flag.String("device","","exact account GW_ identifier")
  ip:=flag.String("ip","","camera private IPv4 address")
  duration:=flag.Duration("duration",20*time.Second,"capture duration after START (5s to 60s)")
+ out:=flag.String("out","","optional new private raw H.264 file (never overwritten)")
  flag.Parse()
  addr,err:=netip.ParseAddr(*ip)
  if err!=nil || !addr.Is4() || !addr.IsPrivate() || *device=="" || *duration<5*time.Second || *duration>60*time.Second{return errors.New("exact device, private IPv4 and duration of 5s to 60s required")}
  // Never print inherited packet dumps or session identifiers.
  log.SetOutput(io.Discard)
- watchdog:=time.AfterFunc(4*time.Minute,func(){fmt.Fprintln(os.Stderr,"Diagnostic deadline reached; no video was saved.");os.Exit(2)})
+ watchdog:=time.AfterFunc(4*time.Minute,func(){fmt.Fprintln(os.Stderr,"Diagnostic deadline reached; any requested output may be partial.");os.Exit(2)})
  defer watchdog.Stop()
  ctx,cancel:=context.WithTimeout(context.Background(),75*time.Second)
  defer cancel()
@@ -58,14 +65,27 @@ func run() error {
  if err!=nil{return err}
  fmt.Println("Mars registration OK")
  sink:=&counter{}
+ var file *os.File
+ if *out!="" {
+  file,err=os.OpenFile(*out,os.O_WRONLY|os.O_CREATE|os.O_EXCL,0600)
+  if err!=nil{return fmt.Errorf("cannot create new private sample: %w",err)}
+  defer file.Close()
+  sink.output=file
+ }
  sess,err:=gwellbridge.New(gwellbridge.Config{DeviceID:*device,LANIP:*ip,AccessID:g.AccessID,AccessToken:g.AccessToken,StreamDuration:*duration},sink)
  if err!=nil{return err}
  fmt.Println("Negotiating local video; cloud signaling may be used, relay media disabled.")
  err=sess.Run(*device)
  fmt.Printf("Media bytes=%d AnnexB candidates SPS=%d PPS=%d IDR=%d\n",sink.bytes,sink.sps,sink.pps,sink.idr)
+ if file!=nil {
+  closeErr:=file.Close()
+  if sink.writeErr!=nil{return fmt.Errorf("sample write failed; output may be incomplete: %w",sink.writeErr)}
+  if closeErr!=nil{return fmt.Errorf("sample close failed: %w",closeErr)}
+ }
  if err!=nil{return err}
  if sink.bytes==0 || sink.sps==0 || sink.pps==0 || sink.idr==0{return errors.New("no complete H.264 parameter-set/keyframe evidence")}
- fmt.Println("H.264 Annex-B candidate data received; decode and packet capture still required. No video saved.")
+ fmt.Println("H.264 Annex-B candidate data received; decode and packet capture still required.")
+ if file!=nil {fmt.Println("Private raw H.264 sample saved; no transcoding performed.")} else {fmt.Println("No video saved.")}
  return nil
 }
 func main(){if err:=run();err!=nil{fmt.Fprintln(os.Stderr,err);os.Exit(1)}}

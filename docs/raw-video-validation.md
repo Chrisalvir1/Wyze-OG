@@ -1,0 +1,5 @@
+# Raw video validation
+
+The 20-second Apple Silicon hardware diagnostic reported 3,352,788 received bytes and seven each of SPS/PPS/IDR candidates (user-provided terminal output). This is evidence of local-peer H.264 candidate receipt, not yet proof of decoder compatibility or a full independent LAN audit.
+
+Use -out with a new file path to opt in to saving exact stream bytes. Existing paths are rejected; newly created files have owner-only permissions (0600). No transcoding or container mux is performed. Output may be partial if negotiation or writing fails or the watchdog exits; never commit video or credentials. Default behavior saves nothing. Use a private temporary directory outside the repo. Validate with ffprobe and ffmpeg (decode to null); these are diagnostic tools only and are not runtime plugin dependencies. Capture UDP header summaries independently on the routed interface. Camera firmware cloud activity, cloud signaling, and Apple remote access are separate from plugin media flow.
