@@ -15,6 +15,11 @@ func(p *plugin) StorageSchema()[]cui.JsonSchema{
   {Type:cui.JsonSchemaTypeString,Key:"password",Title:"Wyze password",Format:cui.StringFormatPassword,Store:&store},
   {Type:cui.JsonSchemaTypeString,Key:"keyId",Title:"Wyze API Key ID",Format:cui.StringFormatPassword,Store:&store},
   {Type:cui.JsonSchemaTypeString,Key:"apiKey",Title:"Wyze API Key",Format:cui.StringFormatPassword,Store:&store},
+  {Type:cui.JsonSchemaTypeString,Key:"speakerCamera",Title:"Speaker camera native ID",Store:&store},
+  {Type:cui.JsonSchemaTypeString,Key:"speakerBind",Title:"Speaker TLS bind address and port",Store:&store},
+  {Type:cui.JsonSchemaTypeString,Key:"speakerToken",Title:"Speaker bearer token",Format:cui.StringFormatPassword,Store:&store},
+  {Type:cui.JsonSchemaTypeString,Key:"speakerCert",Title:"Speaker TLS certificate path",Store:&store},
+  {Type:cui.JsonSchemaTypeString,Key:"speakerKey",Title:"Speaker TLS private key path",Store:&store},
   {Type:cui.JsonSchemaTypeString,Key:"cameraAddresses",Title:"Camera LAN addresses (JSON)",Description:"Filled on adoption. Restart plugin after address changes. Use DHCP reservations.",DefaultValue:"{}",Store:&store},
  }
 }
@@ -72,7 +77,7 @@ func(p *plugin) OnAdoptCamera(cam cui.DiscoveredCamera,settings map[string]any)(
  if err=assignAddress(m,d.ID,ip);err!=nil{return nil,err}
  data,err:=json.Marshal(m);if err!=nil{return nil,err}
  if err=p.Storage.SetValue("cameraAddresses",string(data));err!=nil{return nil,err}
- return map[string]any{"name":d.Name,"nativeId":d.ID,"isCloud":false,"type":"camera","info":map[string]any{"manufacturer":"Wyze","model":d.Model},"sources":[]map[string]any{{"name":"HD Stream","role":"high-resolution","useForSnapshot":true,"hotMode":false,"preload":false}}},nil
+ return map[string]any{"name":d.Name,"nativeId":d.ID,"isCloud":false,"type":"camera","info":map[string]any{"manufacturer":"Wyze","model":d.Model},"sources":[]map[string]any{{"name":"HD Stream","role":"high-resolution","urls":[]string{"cui://","cui://talk"},"useForSnapshot":true,"hotMode":false,"preload":false}}},nil
 }
 
  // availableOG filters by stable identity, never by nickname or list position.

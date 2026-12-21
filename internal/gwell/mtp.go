@@ -454,6 +454,7 @@ func DecryptMTPPayload(data []byte, rc5Key *RC5Key, channel string) []byte {
 	frameType := data[0]
 	totalLen := int(binary.LittleEndian.Uint16(data[2:4]))
 
+	if (channel=="AV" || channel=="VIEWER") && (totalLen < 5 || totalLen != len(data)) {return nil}
 	if frameType == 0x03 {
 		return nil // AVSTREAMCTL not encrypted, no H.264
 	}
@@ -474,6 +475,7 @@ func DecryptMTPPayload(data []byte, rc5Key *RC5Key, channel string) []byte {
 		rc5Key.DecryptBlock(data[off : off+8])
 	}
 
+	if channel=="VIEWER" || (frameType == 4 && channel=="AV") {return data[4:totalLen]}
 	// Extract H.264 from AV data
 	if frameType == 0x04 && channel == "DATA" {
 		avPayload := data[4:]

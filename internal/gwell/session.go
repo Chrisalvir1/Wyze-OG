@@ -115,6 +115,12 @@ type SessionConfig struct {
 	StreamDuration time.Duration // optional bounded diagnostic window after START
 	MediaIdleTimeout time.Duration // optional timeout for no delivered media
 	DeviceName  string       // target device name filter
+	KeepAVHeader bool
+	// ViewerAV is an optional queue of outbound AV records, consumed on the KCP loop.
+	ViewerAV <-chan []byte
+	// ViewerReply receives validated, decrypted viewer AV records on the KCP loop.
+	// The callback must return promptly. The buffer is valid only during the call.
+	ViewerReply func([]byte)
 	H264Writer  io.Writer    // receives decoded H.264 data (optional)
 	Devices     []DeviceInfo // pre-populated device list (skips initInfo if set)
 }
@@ -1321,13 +1327,9 @@ func (s *Session) streamLoop() error {
 	s.dataKCP.Flush()
 
 	// Send viewer init_video_info
-	avKeyInit := make([]byte, 32)
-	avKeyInit[0] = 0x04
-	avKeyInit[1] = 0x02
-	binary.LittleEndian.PutUint16(avKeyInit[2:4], 0x0020)
-	for i := 0; i < 3; i++ {
-		off := 4 + i*8
-		s.mtpRC5Ctx.EncryptBlock(avKeyInit[off : off+8])
+	avKeyInit, err := buildAVPayload(s.mtpRC5Ctx, make([]byte, 28))
+	if err != nil {
+		return err
 	}
 	s.dataKCP.Send(avKeyInit)
 	s.dataKCP.Flush()
@@ -1348,6 +1350,24 @@ func (s *Session) streamLoop() error {
 		if s.mediaErr!=nil{return s.mediaErr}
 		if s.cfg.MediaIdleTimeout>0 && time.Since(s.lastMedia)>=s.cfg.MediaIdleTimeout{return fmt.Errorf("camera media idle timeout")}
 		if s.cfg.StreamDuration > 0 && time.Since(started) >= s.cfg.StreamDuration { return nil }
+		select {
+		case payload, open := <-s.cfg.ViewerAV:
+			if !open {
+				s.cfg.ViewerAV = nil
+				break
+			}
+			packet, err := buildAVPayload(s.mtpRC5Ctx, payload)
+			if err != nil {
+				return err
+			}
+			// This OG acknowledged 0x32 on the data channel. A control-channel
+			// trial produced repeated open timeouts on the same device.
+			if s.dataKCP.Send(packet) < 0 {
+				return fmt.Errorf("could not queue viewer AV record")
+			}
+			s.dataKCP.Flush()
+		default:
+		}
 		updateKCP()
 		// Heartbeat every 40 seconds (SDK uses 35-50s)
 		if time.Since(lastHeartbeat) > 40*time.Second {
@@ -1469,7 +1489,9 @@ func (s *Session) streamLoop() error {
 						kcpConv := binary.LittleEndian.Uint32(buf[off : off+4])
 						kcpSN2 := binary.LittleEndian.Uint32(buf[off+12 : off+16])
 						kcpTS := binary.LittleEndian.Uint32(buf[off+8 : off+12])
-						ackSeg := BuildKCPAckSegment(kcpConv, kcpSN2, kcpTS, s.dataKCP.RcvNxt())
+						next := s.dataKCP.RcvNxt()
+						if kcpConv == s.convCtrl { next = s.ctrlKCP.RcvNxt() }
+						ackSeg := BuildKCPAckSegment(kcpConv, kcpSN2, kcpTS, next)
 						ackMTP := BuildMTPFrame(ackSeg, false)
 						if fromAddr != nil {
 							pc.WriteToUDP(ackMTP, fromAddr)
@@ -1540,6 +1562,16 @@ func (s *Session) streamLoop() error {
 	return nil
 }
 
+// deliverViewerReply isolates the speaker acknowledgement from media records.
+func (s *Session) deliverViewerReply(payload []byte) bool {
+	if s.cfg.ViewerReply == nil || len(payload) < 24 ||
+		binary.LittleEndian.Uint32(payload) != 0x88ffffff || payload[9] != 0x32 {
+		return false
+	}
+	s.cfg.ViewerReply(payload)
+	return true
+}
+
 // drainKCPRecv processes all available data from KCP receive queues.
 func (s *Session) drainKCPRecv() {
 	for {
@@ -1550,7 +1582,16 @@ func (s *Session) drainKCPRecv() {
 		s.streamPkts++
 		s.streamDataBytes += len(data)
 		if len(data) > 0 {
-			h264 := DecryptMTPPayload(data, s.mtpRC5Ctx, "DATA")
+			channel := "DATA"
+			if s.cfg.KeepAVHeader { channel = "AV" }
+			if data[0] == 2 && s.cfg.ViewerReply != nil {
+				s.deliverViewerReply(DecryptMTPPayload(data, s.mtpRC5Ctx, "VIEWER"))
+				continue
+			}
+			h264 := DecryptMTPPayload(data, s.mtpRC5Ctx, channel)
+			if s.deliverViewerReply(h264) {
+				continue
+			}
 			if h264 != nil && s.cfg.H264Writer != nil {
 				n,err:=s.cfg.H264Writer.Write(h264)
 				if err==nil && n!=len(h264){err=io.ErrShortWrite}
@@ -1568,6 +1609,10 @@ func (s *Session) drainKCPRecv() {
 			if len(data) >= 4 {
 				log.Printf("%s CTRL-KCP recv: type=0x%02X len=%d first8=%x",
 					s.prefix, data[0], len(data), data[:minInt(8, len(data))])
+			}
+			if s.cfg.ViewerReply != nil && (data[0] == 2 || data[0] == 4) {
+				s.deliverViewerReply(DecryptMTPPayload(data, s.mtpRC5Ctx, "VIEWER"))
+				continue
 			}
 			// Parse AVSTREAMCTL messages (type=0x03)
 			if len(data) >= 12 && data[0] == 0x03 {

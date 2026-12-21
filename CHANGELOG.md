@@ -1,9 +1,31 @@
 # Changelog
 
+## 0.1.0 (pending publication)
+
+Stable release candidate for macOS ARM64 and Wyze Cam OG (GW_GC1).
+
+- Native Go Gwell transport with H.264 1080p and PCMU 16 kHz audio published through a private loopback RTSP source (no FFmpeg, no extra go2rtc).
+- Spotlight light sensor with readback confirmation (validated in Apple Home).
+- Siren control registered even when Wyze reports a null state; uses the observed capability IID and does not block on missing readback. Export it to MQTT only; disable its HomeKit export in Camera.UI.
+- Talk (two-way audio): TalkbackInterface with a private RTSP backchannel, AMR-NB MR122 encoder, speaker announce header at 16 kHz and microphone open/close commands. Validated audible on the OG speaker; audio quality depends on the 8 kHz source from go2rtc.
+- New cameras are adopted with cui://talk. Cameras adopted earlier need cui://talk added to the HD Stream URLs.
+- Known limits: closing the speaker still times out waiting for the camera acknowledgement. Home Assistant TTS uses the included media_player integration and an authenticated HTTPS endpoint. The owner confirmed audible TTS on the OG.
+
+## 0.1.0-beta.4 (local candidate)
+
+- Register the OG spotlight as a Camera.UI light sensor assigned to its camera after verifying the GW_GC1 spotlight state. Use the spotlight capability IID reported by Wyze for on/off, then read back actual state before reporting success. No HomeKit 4K code or pairing changes. Hardware and Apple Casa validation pending.
+
+## 0.1.0-beta.3 (installed experimental)
+
+- Experimental Go RTSP loopback with native H.264 and candidate PCMU mono 16 kHz from length-prefixed Gwell audio. Requires observed audio and SPS/PPS/IDR before serving. Hardware validation pending. A camera without recognized audio will time out.
+- Correct control-channel KCP acknowledgments. Add media watchdog, per-attempt counters, split-record tests and local two-track RTP playback test. Exclude private notes from npm.
+- Talk, TTS, light and siren hardware integration remain pending.
+
 ## 0.1.0-beta.2 (unreleased)
 
 - Experimental shared upstream: one Gwell session per camera, independent of HTTP reader churn, bounded fan-out, fresh SPS per reader and automatic reconnect with bounded backoff. No new video runtime dependency or camera identity changes.
-- Added synthetic concurrent-reader and upstream recovery tests; physical validation pending. Audio is still not implemented; HomeKit logs showed AAC-ELD negotiation followed by an empty RTP output and zero transmitted video packets. Do not treat this change as an audio fix.
+- Synthetic concurrent-reader and recovery tests pass. The matching beta.2 binary is installed on the Mac mini; a six-second RTSP passthrough probe succeeded, while host logs also show producer EOFs, Frame Worker restarts, HomeKit live-stream FFmpeg failures with empty RTP output, and snapshot timeouts. Sustained recovery is not verified.
+- Audio is still not implemented. HomeKit AAC-ELD negotiation was observed, but FFmpeg rejected the second RTP output (audio) before sending either track. No HomeKit 4K change was made.
 
 ## 0.1.0-beta.1 (unreleased)
 

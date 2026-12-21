@@ -1,6 +1,6 @@
-# Release gates: 0.1.0-beta.1
+# Release gates: 0.1.0-beta.3 candidate
 
-Status: NOT approved for public distribution or production installation. Experimental SDK entrypoint and native bundle now exist; first real host live-video smoke test succeeded; sustained streaming, recovery and remaining release validation are pending.
+Status: NOT approved for public distribution or production installation. Experimental SDK entrypoint and native bundle exist, and one real host live-video smoke test succeeded. Follow-up Mac mini logs show a producer EOF coinciding with a worker restart, Frame Worker restarts, HomeKit live-stream FFmpeg failures with empty RTP output, and snapshot timeouts. A later six-second RTSP passthrough probe succeeded; sustained streaming and recovery remain unverified.
 
 Package name @chrisalvir1/camera-ui-wyze-og, platform package @chrisalvir1/camera-ui-wyze-og-darwin-arm64. Apple Silicon only for beta. Camera.UI store requires camera-ui-plugin keyword and package name prefix; enable beta versions to see prereleases. Official CLI v0.2.8 produces bundle.zip, contract metadata and platform package; platform package must be published before parent. See https://docs.cameraui.com/plugins/ and https://github.com/cameraui/cli/blob/v0.2.8/src/commands/publish.ts .
 
@@ -40,3 +40,18 @@ User reported working video and provided screenshots of the running local v0.1.0
 ## Beta.2 stream lifecycle candidate
 
 User reported repeated Connecting/Online/Error in Camera.UI and no Apple Casa live video. HomeKit log for newly published H264 accessory records go2rtc snapshot timeout, Camera.UI snapshot fallback, AAC-ELD negotiation and FFmpeg empty second RTP output (exit 234), then zero video/audio packets. These are distinct from the previous successful initial host smoke test. NewShared decouples one upstream from HTTP readers, bounds fan-out to eight readers, disconnects slow readers, requires fresh SPS per reader, retries with bounded delay and closes old readers at upstream failure. It starts on first request and remains warm until plugin stop. Host must reopen its consumer. No audio track added and no HomeKit changes. Do not assert this fixes the HomeKit audio failure, framing or sustained camera health. Verify with actual host and logs.
+
+## Release candidate 0.1.0
+
+The owner confirmed Talk and Home Assistant TTS on the OG. Record only observed
+results in release-evidence.json. The pinned upstream tree has no separate
+license or notice file. Confirm the full Gwell permission and copyright notice
+before public redistribution. An in-place update of the original installation
+still needs evidence for camera and source IDs, HomeKit pairing and visible clips.
+
+Configure npm Trusted Publishing for both scoped packages with the GitHub
+repository, workflow filename `publish-latest.yml` and environment `npm-latest`.
+The workflow publishes the ARM64 package first, verifies both npm latest
+versions, then creates the latest GitHub Release. Keep the tag aligned with main
+and the package manifest. A public npm query returning 404 does not establish
+whether the owner has a private package or Trusted Publisher configuration.

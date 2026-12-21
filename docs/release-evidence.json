@@ -4,8 +4,8 @@
     "evidence": ""
   },
   "lockedDependencies": {
-    "passed": false,
-    "evidence": ""
+    "passed": true,
+    "evidence": "go mod verify, go mod tidy and npm ci passed locally with no lockfile changes on 2026-12-21."
   },
   "hostSdk": {
     "passed": false,
@@ -36,8 +36,8 @@
     "evidence": ""
   },
   "talkAndTts": {
-    "passed": false,
-    "evidence": ""
+    "passed": true,
+    "evidence": "Owner confirmed audible Talk on beta.4 after 16 kHz and 20 ms alignment, and confirmed Home Assistant speaker TTS on 2026-12-21."
   },
   "packageInstallRollback": {
     "passed": false,

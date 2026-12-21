@@ -1,16 +1,22 @@
 # Wyze OG for Camera.UI
 
-> Experimental development build — not yet available on npm. Do not install on a production server.
+> Version 0.1.0 is being prepared for npm. The current hardware validation used a locally deployed beta.4 build.
 
 Native Go integration for Wyze Cam OG (GW_GC1), using Gwell signaling and local H.264 video. The intended runtime is a Camera.UI-managed plugin on macOS Apple Silicon; Camera.UI's own go2rtc handles RTSP and WebRTC distribution. No additional go2rtc service, Docker, Python, MediaMTX or FFmpeg runtime dependency.
 
 ## Status
 
-Real hardware tests on Apple Silicon confirmed Wyze login, camera identity, Mars registration, 1080p H.264 High level 5.1 decode, account-token reuse and 60-second live loopback playback. The estimated effective capture rate in one sample was about 20 fps. The host SDK discovery, adoption and lifecycle are experimental; the Camera.UI/go2rtc path has not passed an end-to-end host test. No audio or sensor capability is advertised yet.
+Validated on a Wyze Cam OG with Camera.UI on macOS ARM64. The plugin delivers native H.264 at 1080p and mono PCMU at 16 kHz through the host's go2rtc. The owner verified Spotlight in Apple Home, two-way Talk, and TTS through the Wyze OG Speaker in Home Assistant. The siren was discovered over MQTT. Physical siren stop and retention of existing clips through an npm update still need verification.
 
-## Planned installation
+## Installation and updates
 
-Once the release gates pass, install @chrisalvir1/camera-ui-wyze-og from the Camera.UI plugin store. Enable prereleases for the first beta. The first target is macOS ARM64; Intel support is deferred until tested.
+After npm publication, look for `@chrisalvir1/camera-ui-wyze-og` in Camera.UI. For an existing install, use an in-place update for the same package and camera. Preserve the native ID, camera ID and source ID. Back up the installed plugin and verify existing clips before and after the update.
+
+## Home Assistant speaker
+
+Install the [Wyze OG Speaker integration](integrations/home-assistant/) to use `tts.speak` with the camera speaker. It sends audio over an authenticated local HTTPS endpoint and shares the same speaker as Talk. FFmpeg runs in Home Assistant for TTS decoding.
+
+## Camera setup
 
 The experimental setup uses the plugin settings to enter the Wyze developer API credentials and discover GW_GC1 cameras. Adoption asks for the private camera IPv4 address; reserve that address in DHCP. Do not share credentials in issues or source code. The host settings contain masked credentials (encryption at rest has not been verified), and the account token cache uses a private directory under the service user's home. MFA is not implemented; do not disable account protections just to test this plugin.
 
@@ -24,7 +30,7 @@ Run go mod tidy, go test -race ./..., and go vet ./... from the repo root. The p
 
 ## Release policy
 
-Development on develop; merge verified changes to main before tagging. A GitHub prerelease v0.1.0-beta.1 and npm beta tag follow successful installation, restart, controls, audio, security and licensing checks. A stable GitHub Release and npm latest follow stable validation; do not move latest to a prerelease. Keep version, Git tag, CHANGELOG and npm package manifests aligned. The protected beta workflow builds the platform package before the parent package. No production package or release exists yet.
+Stable builds use the `v0.1.0` tag from `main`. The stable GitHub Actions workflow verifies locked dependencies, tests, the ARM64 bundle and release evidence. It publishes the platform package before the parent package with npm Trusted Publishing. See [release gates](docs/release-gates.md).
 
 ## License and acknowledgements
 

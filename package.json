@@ -1,9 +1,9 @@
 {
   "name": "@chrisalvir1/camera-ui-wyze-og",
   "displayName": "Wyze OG",
-  "version": "0.1.0-beta.2",
+  "version": "0.1.0",
   "private": true,
-  "description": "Native Wyze Cam OG integration for camera.ui (experimental)",
+  "description": "Native Wyze Cam OG integration for camera.ui",
   "author": "Chrisalvir",
   "license": "MIT",
   "type": "module",
