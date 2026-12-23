@@ -1,8 +1,14 @@
 # Changelog
 
-## 0.1.0 (pending publication)
+## 0.1.1
 
-Stable release candidate for macOS ARM64 and Wyze Cam OG (GW_GC1).
+- Published native binaries for Apple Silicon (`darwin/arm64`), Intel Macs (`darwin/amd64`), and Windows x64 (`windows/amd64`). Apple Silicon is hardware-validated; Intel Mac and Windows x64 builds are cross-compiled and awaiting community hardware testing.
+- Use Windows file locking (`LockFileEx`), reparse-point checks, and per-user DPAPI protection for cached Wyze credentials.
+- Update Camera.UI CLI (`0.2.11`), TypeScript SDK (`1.5.7`), Go SDK (`1.5.10`), RPC (`1.1.9`), Pion RTP (`1.10.6`), and `golang.org/x/sys` (`0.51.0`).
+
+## 0.1.0
+
+First stable release for macOS ARM64 and Wyze Cam OG (GW_GC1).
 
 - Native Go Gwell transport with H.264 1080p and PCMU 16 kHz audio published through a private loopback RTSP source (no FFmpeg, no extra go2rtc).
 - Spotlight light sensor with readback confirmation (validated in Apple Home).

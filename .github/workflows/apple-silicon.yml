@@ -1,4 +1,4 @@
-name: Apple Silicon validation
+name: Native plugin validation
 on:
   push:
     branches: [develop]
@@ -8,7 +8,14 @@ permissions:
   contents: read
 jobs:
   native:
-    runs-on: macos-15-arm64
+    strategy:
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -17,7 +24,7 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: Verify native architecture
-        run: test "$(uname -m)" = arm64
+        run: test "$(uname -m)" = "${{ matrix.arch }}"
       - name: Protocol and bridge tests
         run: go test -race ./internal/...
       - name: SDK and plugin tests
@@ -26,3 +33,18 @@ jobs:
         run: go vet ./...
       - name: Build native plugin
         run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/wyze-og" ./src
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Validate Windows cache encryption and locking
+        run: go test ./internal/wyzeauth
+      - name: Build Windows plugin
+        run: go build -o wyze-og.exe ./src
+        env:
+          CGO_ENABLED: '0'

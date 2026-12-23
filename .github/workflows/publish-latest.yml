@@ -64,7 +64,9 @@ jobs:
           go vet ./...
           npm run bundle
           test -s bundle/bundle.zip
-          test -d bundle/platforms/darwin-arm64
+          for platform in darwin-arm64 darwin-amd64 windows-amd64; do
+            test -d "bundle/platforms/$platform"
+          done
       - name: Archive exact verified bundle
         run: tar -czf "$RUNNER_TEMP/wyze-latest-bundle.tar.gz" bundle
       - uses: actions/upload-artifact@v4
@@ -96,7 +98,9 @@ jobs:
         run: |
           set -eu
           tar -xzf wyze-latest-bundle.tar.gz
-          npm publish ./bundle/platforms/darwin-arm64 --access public --tag latest
+          for platform in darwin-arm64 darwin-amd64 windows-amd64; do
+            npm publish "./bundle/platforms/$platform" --access public --tag latest
+          done
           npm publish ./bundle --access public --tag latest
       - name: Verify registry metadata
         run: |
@@ -104,6 +108,8 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           test "$(npm view @chrisalvir1/camera-ui-wyze-og@latest version)" = "$VERSION"
           test "$(npm view @chrisalvir1/camera-ui-wyze-og-darwin-arm64@latest version)" = "$VERSION"
+          test "$(npm view @chrisalvir1/camera-ui-wyze-og-darwin-amd64@latest version)" = "$VERSION"
+          test "$(npm view @chrisalvir1/camera-ui-wyze-og-windows-amd64@latest version)" = "$VERSION"
   github-release:
     needs: publish
     runs-on: ubuntu-latest

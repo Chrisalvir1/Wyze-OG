@@ -5,7 +5,11 @@ const config: CameraUiBuildOptions = {
   mode: 'production',
   go: {
     cgoEnabled: '0',
-    targets: [{ goos: 'darwin', goarch: 'arm64' }],
+    targets: [
+      { goos: 'darwin', goarch: 'arm64' },
+      { goos: 'darwin', goarch: 'amd64' },
+      { goos: 'windows', goarch: 'amd64' },
+    ],
   },
 };
 export default config;

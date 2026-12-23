@@ -16,7 +16,7 @@ import (
  "time"
 )
 
-// TokenCache is an opt-in diagnostic cache, not encrypted at rest.
+// TokenCache persists account tokens in a private directory. Windows also encrypts the state using DPAPI.
 // Use a dedicated private directory outside the repository.
 type cacheState struct {
  Account string
@@ -29,7 +29,7 @@ func OpenTokenCache(dir string)(*TokenCache,error){
  if !filepath.IsAbs(dir){return nil,errors.New("cache directory must be an absolute path outside the repository")}
  if err:=os.Mkdir(dir,0700);err!=nil && !os.IsExist(err){return nil,err}
  st,err:=os.Lstat(dir)
- if err!=nil || !st.IsDir() || st.Mode().Perm()&0077!=0{return nil,errors.New("cache directory must be private (0700), not a symlink")}
+ if err!=nil || !st.IsDir() || !privateCachePath(dir,st){return nil,errors.New("cache directory must be private (0700), not a symlink")}
  // An OS-owned lock is released on process exit, even after power loss.
  // Do not use the new cache concurrently with legacy binaries.
  lock,err:=lockCache(dir)
@@ -43,19 +43,24 @@ func(c *TokenCache) load()error{
  path:=filepath.Join(c.dir,"state.json")
  st,err:=os.Lstat(path)
  if os.IsNotExist(err){return nil}
- if err!=nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077!=0{return errors.New("cache state must be a private regular file (0600)")}
+ if err!=nil || !st.Mode().IsRegular() || !privateCachePath(path,st){return errors.New("cache state must be a private regular file (0600)")}
  f,err:=os.Open(path)
  if err!=nil{return err}
  defer f.Close()
  b,err:=io.ReadAll(io.LimitReader(f,65537))
+ if err==nil && len(b)<=65536 { b,err=decodeCache(b) }
  if err!=nil || len(b)>65536 || json.Unmarshal(b,&c.state)!=nil{return errors.New("invalid token cache; inspect locally without exposing tokens")}
  return nil
 }
 func(c *TokenCache) save()error{
+ data,err:=json.Marshal(c.state)
+ if err!=nil{return err}
+ data,err=encodeCache(data)
+ if err!=nil{return err}
  f,err:=os.CreateTemp(c.dir,".state-")
  if err!=nil{return err}
  defer os.Remove(f.Name())
- if err=json.NewEncoder(f).Encode(c.state);err!=nil{f.Close();return err}
+ if _,err=f.Write(data);err!=nil{f.Close();return err}
  if err=f.Sync();err!=nil{f.Close();return err}
  if err=f.Close();err!=nil{return err}
  return os.Rename(f.Name(),filepath.Join(c.dir,"state.json"))

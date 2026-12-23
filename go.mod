@@ -6,12 +6,13 @@ require (
 	github.com/VoiceBlender/goamr-nb v1.1.0
 	github.com/bluenviron/gortsplib/v4 v4.15.0
 	github.com/bluenviron/mediacommon/v2 v2.3.0
-	github.com/cameraui/sdk/go v1.5.6
-	github.com/pion/rtp v1.8.20
+	github.com/cameraui/sdk/go v1.5.10
+	github.com/pion/rtp v1.10.6
+	golang.org/x/sys v0.51.0
 )
 
 require (
-	github.com/cameraui/rpc/go v1.1.7 // indirect
+	github.com/cameraui/rpc/go v1.1.9 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/klauspost/compress v1.20.0 // indirect
 	github.com/nats-io/nats.go v1.56.0 // indirect
@@ -27,5 +28,4 @@ require (
 	github.com/vmihailenco/tagparser/v2 v2.0.0 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
 	golang.org/x/net v0.58.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
 )

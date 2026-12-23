@@ -42,7 +42,9 @@ jobs:
           go vet ./...
           npm run bundle
           test -s bundle/bundle.zip
-          test -d bundle/platforms/darwin-arm64
+          for platform in darwin-arm64 darwin-amd64 windows-amd64; do
+            test -d "bundle/platforms/$platform"
+          done
       - name: Archive exact verified bundle
         run: tar -czf "$RUNNER_TEMP/wyze-approved-bundle.tar.gz" bundle
       - uses: actions/upload-artifact@v4
@@ -73,9 +75,13 @@ jobs:
           set -eu
           tar -xzf wyze-approved-bundle.tar.gz
           npm --version
-          npm publish ./bundle/platforms/darwin-arm64 --access public --tag beta
+          for platform in darwin-arm64 darwin-amd64 windows-amd64; do
+            npm publish "./bundle/platforms/$platform" --access public --tag beta
+          done
           npm publish ./bundle --access public --tag beta
       - name: Verify registry metadata
         run: |
           npm view @chrisalvir1/camera-ui-wyze-og@beta version
           npm view @chrisalvir1/camera-ui-wyze-og-darwin-arm64@beta version
+          npm view @chrisalvir1/camera-ui-wyze-og-darwin-amd64@beta version
+          npm view @chrisalvir1/camera-ui-wyze-og-windows-amd64@beta version

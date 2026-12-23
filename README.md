@@ -1,6 +1,6 @@
 # Wyze OG for Camera.UI
 
-> Version 0.1.0 is being prepared for npm. The current hardware validation used a locally deployed beta.4 build.
+> Version 0.1.1 is published on npm (`latest`) with native builds for **macOS Apple Silicon (`darwin/arm64`)**, **macOS Intel (`darwin/amd64`)**, and **Windows x64 (`windows/amd64`)**. Hardware validation has been completed on Apple Silicon; Intel Mac and Windows x64 builds are cross-compiled and still need real-world testing.
 
 Native Go integration for Wyze Cam OG (GW_GC1), using Gwell signaling and local H.264 video. The intended runtime is a Camera.UI-managed plugin on macOS Apple Silicon; Camera.UI's own go2rtc handles RTSP and WebRTC distribution. No additional go2rtc service, Docker, Python, MediaMTX or FFmpeg runtime dependency.
 

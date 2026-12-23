@@ -43,9 +43,13 @@ jobs:
         run: |
           set -eu
           test -s bundle/bundle.zip
-          test -d bundle/platforms/darwin-arm64
+          for platform in darwin-arm64 darwin-amd64 windows-amd64; do
+            test -d "bundle/platforms/$platform"
+          done
           mkdir -p "$RUNNER_TEMP/wyze-pack"
-          npm pack ./bundle/platforms/darwin-arm64 --pack-destination "$RUNNER_TEMP/wyze-pack"
+          for platform in darwin-arm64 darwin-amd64 windows-amd64; do
+            npm pack "./bundle/platforms/$platform" --pack-destination "$RUNNER_TEMP/wyze-pack"
+          done
           npm pack ./bundle --pack-destination "$RUNNER_TEMP/wyze-pack"
           cp go.mod go.sum package-lock.json "$RUNNER_TEMP/wyze-pack/"
           ls -lh "$RUNNER_TEMP/wyze-pack"

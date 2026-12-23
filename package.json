@@ -1,7 +1,7 @@
 {
   "name": "@chrisalvir1/camera-ui-wyze-og",
   "displayName": "Wyze OG",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Native Wyze Cam OG integration for camera.ui",
   "author": "Chrisalvir",
@@ -25,15 +25,17 @@
     "publish:beta": "cui publish --beta --yes"
   },
   "devDependencies": {
-    "@camera.ui/cli": "0.2.8",
-    "@camera.ui/sdk": "1.5.5",
+    "@camera.ui/cli": "0.2.11",
+    "@camera.ui/sdk": "1.5.7",
     "typescript": "5.9.3"
   },
   "os": [
-    "darwin"
+    "darwin",
+    "win32"
   ],
   "cpu": [
-    "arm64"
+    "arm64",
+    "x64"
   ],
   "allowScripts": {
     "esbuild": true,

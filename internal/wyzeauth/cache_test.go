@@ -2,6 +2,8 @@ package wyzeauth
 
 import (
  "context"
+ "bytes"
+ "runtime"
  "io"
  "net/http"
  "os"
@@ -23,7 +25,11 @@ func TestPersistentTokens(t *testing.T){
  got,err:=c.AccountTokens(context.Background(),Credentials{})
  if err!=nil || got.Access!="test-access"{t.Fatal("cache not reused")}
  st,err:=os.Stat(filepath.Join(dir,"state.json"))
- if err!=nil || st.Mode().Perm()!=0600{t.Fatal("unsafe cache permissions")}
+ if err!=nil || (runtime.GOOS!="windows" && st.Mode().Perm()!=0600){t.Fatal("unsafe cache permissions")}
+ if runtime.GOOS=="windows" {
+  data,err:=os.ReadFile(filepath.Join(dir,"state.json"))
+  if err!=nil || bytes.Contains(data,[]byte("test-access")){t.Fatal("Windows cache exposed plaintext credentials")}
+ }
  if _,err=c.AccountTokens(context.Background(),Credentials{Email:"other@example.invalid"});err==nil{t.Fatal("account mismatch accepted")}
 }
 func TestPersistent429(t *testing.T){
